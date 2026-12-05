@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08090D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="ライブの企画から会場・PA/照明配置・券面デザイン・入場のスタンプまで体験できる、遊び用のシミュレーターです。">
+<title>ライブ電子チケットシミュレーター</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand__mark" aria-hidden="true">🎫</span>
+    <span class="brand__name">電子チケット<em>SIMULATOR</em></span>
+    <button id="btn-reset" class="mini" style="margin-left:auto" aria-label="はじめから作り直す">RESET</button>
+  </div>
+  <nav class="steps" id="steps" aria-label="ステップ"></nav>
+</header>
+
+<main id="main" class="main"></main>
+
+<footer class="actionbar">
+  <button id="btn-prev" class="btn btn--ghost">← 戻る</button>
+  <div class="actionbar__mid" id="step-label"></div>
+  <button id="btn-next" class="btn btn--primary">次へ →</button>
+</footer>
+
+<div id="overlay" class="overlay" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="./data.js"></script>
+<script src="./map.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
