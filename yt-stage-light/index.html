@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#04030d">
+  <meta name="description" content="YouTube同期 × Three.js × 自前MLP AIディレクターによるライブ照明シミュレーター。ステージ・LED画面・照明リグを楽曲特徴量から動的に推論。">
+  <title>YT STAGE LIGHT — AI Lighting Director × Three.js</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+<div id="app">
+  <canvas id="stage" aria-label="3Dライブステージ"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="flash" aria-hidden="true"></div>
+
+  <header id="topbar">
+    <div class="brand glass-chip">
+      <span class="brand-mark" aria-hidden="true">✦</span>
+      <div class="brand-text">
+        <div class="brand-title">YT STAGE LIGHT</div>
+        <div class="brand-sub">AI LIGHTING DIRECTOR</div>
+      </div>
+    </div>
+    <div id="statusChip" class="status-chip glass-chip" aria-live="polite">
+      <span class="status-dot" aria-hidden="true"></span>
+      <span id="modeBadge" class="status-mode" data-mode="demo">DEMO LOOP</span>
+      <span class="status-sep">｜</span>
+      <span id="designBadge" class="status-design">ARENA · CURVED WIDE</span>
+      <span class="status-sep hide-mobile">｜</span>
+      <span id="sectionBadge" class="status-section">INTRO</span>
+      <span id="bpmBadge" class="status-bpm"><span class="beat-dot" aria-hidden="true"></span><span id="bpmText">186 BPM</span></span>
+    </div>
+    <div class="top-actions">
+      <button id="btnPanelToggle" class="btn glass-btn mobile-only" type="button" aria-expanded="false" aria-controls="panel">AI演出</button>
+      <button id="btnHideUI" class="btn glass-btn" type="button" title="UIを隠して鑑賞 (H)" aria-pressed="false">鑑賞モード</button>
+    </div>
+  </header>
+
+  <aside id="panel" aria-label="AI Lighting Director コントロールパネル">
+    <div class="panel-head">
+      <div class="panel-head-title">
+        <span class="panel-kicker">AI DIRECTOR</span>
+        <span class="panel-title">Lighting &amp; Stage Design</span>
+      </div>
+      <button id="panelClose" class="icon-btn mobile-only" type="button" aria-label="パネルを閉じる">✕</button>
+    </div>
+    <div class="panel-scroll">
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">THEME / AI解析プロンプト</span>
+          <span class="group-hint">自由テキスト → 特徴量 → MLP</span>
+        </div>
+        <div class="input-row">
+          <input id="promptInput" type="text" autocomplete="off" placeholder="曲調・テーマを自由に入力" maxlength="140" aria-label="曲調・テーマ">
+          <button id="btnGenerate" class="btn primary" type="button">生成</button>
+        </div>
+        <div id="chipRow" class="chips" aria-label="曲調チップ"></div>
+        <p class="note">入力テキストはオフラインのキーワード解析で8特徴量に変換し、自前の軽量ニューラルモデル（MLP）がステージ・LED画面・照明リグ・配色を推論します。</p>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">STAGE / SCREEN</span>
+          <button id="btnAiStage" class="mini-btn" type="button">AIおまかせ</button>
+        </div>
+        <div id="stageGrid" class="stage-grid" role="group" aria-label="ステージ形状"></div>
+        <div id="screenGrid" class="screen-grid" role="group" aria-label="LED画面形状"></div>
+        <div id="designNote" class="design-note">AI推論: —</div>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">RHYTHM SYNC</span>
+          <span class="group-hint">タップで拍位相リセット</span>
+        </div>
+        <div class="bpm-row">
+          <button id="btnBpmMinus" class="step-btn" type="button" aria-label="BPM -1">−</button>
+          <input id="bpmInput" type="number" min="40" max="240" step="1" inputmode="numeric" aria-label="BPM">
+          <button id="btnBpmPlus" class="step-btn" type="button" aria-label="BPM +1">＋</button>
+          <button id="btnTapTempo" class="btn tap-btn" type="button">TAP <span id="tapCount" class="tap-count"></span></button>
+        </div>
+        <div class="offset-row">
+          <span class="field-label-inline">拍タイミング</span>
+          <button id="btnOffsetMinus" class="mini-btn" type="button">−50ms</button>
+          <span id="offsetValue" class="offset-val">+0 ms</span>
+          <button id="btnOffsetPlus" class="mini-btn" type="button">+50ms</button>
+          <button id="btnResetBeat" class="mini-btn" type="button">Reset Beat</button>
+        </div>
+        <div class="groove-grid" id="grooveGrid" role="group" aria-label="グルーヴモード"></div>
+        <p class="note">疾走曲は <strong>倍速(Double-Time)</strong>、重低音は <strong>ハーフタイム</strong>、弾む曲は <strong>スウィング</strong>。拍の明滅・首振り・ペンライトの揺れに即反映されます。</p>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">LIVE ARRANGE</span>
+          <span class="group-hint">押す / 押している間 炸裂</span>
+        </div>
+        <div class="trigger-grid" role="group" aria-label="ライブトリガー">
+          <button class="trigger-btn" id="trigStrobe" data-trigger="strobe" type="button"><span class="trig-icon" aria-hidden="true">⚡</span><span class="trig-name">Strobe</span><span class="trig-sub">ストロボ</span></button>
+          <button class="trigger-btn" id="trigBlinder" data-trigger="blinder" type="button"><span class="trig-icon" aria-hidden="true">☀</span><span class="trig-name">Blinder</span><span class="trig-sub">全灯フラッシュ</span></button>
+          <button class="trigger-btn" id="trigLaser" data-trigger="laser" type="button"><span class="trig-icon" aria-hidden="true">✦</span><span class="trig-name">Laser</span><span class="trig-sub">レーザー全開</span></button>
+          <button class="trigger-btn" id="trigBlackout" data-trigger="blackout" type="button" aria-pressed="false"><span class="trig-icon" aria-hidden="true">◼</span><span class="trig-name">Blackout</span><span class="trig-sub">暗転トグル</span></button>
+          <button class="trigger-btn" id="trigColorShift" data-trigger="colorshift" type="button"><span class="trig-icon" aria-hidden="true">🎨</span><span class="trig-name">Color Shift</span><span class="trig-sub">配色ランダム切替</span></button>
+        </div>
+        <div class="override-head"><span class="field-label-inline">展開の即時切替（曲に手動で合わせる）</span></div>
+        <div id="sectionOverrideGrid" class="override-grid" role="group" aria-label="展開の即時切替"></div>
+        <p class="note">AUTOでタイムライン同期に復帰。Strobe / Laser は押している間＋短押しでバースト、Blackoutはトグル、Color Shiftは配色をランダム切替。</p>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">INTENSITY / CAMERA</span>
+        </div>
+        <div class="slider-row">
+          <label for="intensityRange" class="field-label-inline">演出強度</label>
+          <input id="intensityRange" type="range" min="0" max="100" step="1" value="70">
+          <span id="intensityVal" class="range-val">70%</span>
+        </div>
+        <div id="cameraGrid" class="cam-grid" role="group" aria-label="カメラプリセット"></div>
+        <label class="switch-row" for="autoCamToggle">
+          <span class="field-label-inline">カメラ自動切替（Auto Director）</span>
+          <input id="autoCamToggle" type="checkbox" class="switch-input" checked>
+          <span class="switch-ui" aria-hidden="true"></span>
+        </label>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">YOUTUBE SYNC</span>
+          <span class="group-hint">公式 IFrame Player API</span>
+        </div>
+        <div class="input-row">
+          <input id="ytUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://youtu.be/..." value="https://youtu.be/vPuFd6XJcM4?si=3sG1y4XB0JAKHI26" aria-label="YouTube URL">
+          <button id="btnLoadYt" class="btn primary" type="button">同期</button>
+        </div>
+        <div id="ytError" class="field-error" role="alert"></div>
+        <p class="note">対応URL：<code>watch?v=</code> / <code>youtu.be/</code> / <code>shorts/</code> / <code>live/</code> / <code>embed/</code>。クロスオリジン制約のためYouTube埋め込みから音声FFTは取得できません。代わりに<strong>再生位置(getCurrentTime)＋再生状態(onStateChange)＋BPM＋AI演出タイムライン</strong>でリアルタイム同期します（セクション区間はBPM基準の推定で、実際のサビ位置とずれる場合があります）。</p>
+        <div class="song-card">
+          <div class="song-card-title">サンプル曲：だって僕は / 星街すいせい (official) <span class="song-dur">4:01</span></div>
+          <div class="song-card-meta">作曲・ギター・ベース：TAKU INOUE ／ 編曲：TAKU INOUE &amp; Hironao Nagayama ／ ドラム：BOBO ／ フルート・ストリングス・ホーン隊</div>
+          <div class="song-card-link">公式ピアプロ インスト音源（概要欄に「商業利用を除き、ご自由にお使いください。」と明記）：<a href="https://piapro.jp/t/m4r_" target="_blank" rel="noopener noreferrer">https://piapro.jp/t/m4r_</a></div>
+          <div class="song-card-note">ピアプロからDLしたMP3/WAVをドロップすると、YouTubeと同時再生ではなく<strong>本物の波形FFT解析</strong>で照明を動かせます。</div>
+        </div>
+        <div class="row-gap"><button id="btnDemoMode" class="mini-btn" type="button">デモモードに戻る</button></div>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">LOCAL AUDIO · FFT</span>
+          <span class="group-hint">WAV / MP3</span>
+        </div>
+        <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="音源ファイルを選択またはドロップ">
+          <div class="drop-icon" aria-hidden="true">♫</div>
+          <div class="drop-text">音源をドロップ or タップして選択<br><span>Web Audio AnalyserNode で低音 / 中音 / 高音を本物のFFT解析</span></div>
+        </div>
+        <div class="fft-meters" aria-hidden="true">
+          <div class="fft-meter"><span>LOW</span><div class="meter-track"><div id="fftLow" class="meter-fill low"></div></div></div>
+          <div class="fft-meter"><span>MID</span><div class="meter-track"><div id="fftMid" class="meter-fill mid"></div></div></div>
+          <div class="fft-meter"><span>HIGH</span><div class="meter-track"><div id="fftHigh" class="meter-fill high"></div></div></div>
+        </div>
+        <div id="localInfo" class="local-info"></div>
+        <p class="note">ローカル音声モードは YouTube モードと明確に区別されます（バッジ表示: LOCAL FFT）。音源読込時に energy / brightness / dramatic の簡易FFT特徴も推定し、AIモデルを再推論します。</p>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">AI DESIGN RATIONALE</span>
+          <span class="group-hint" id="aiModelTag">MLP 8-32-24-30</span>
+        </div>
+        <div id="featureSliders" class="feature-sliders"></div>
+        <div id="aiProbs" class="ai-probs"></div>
+        <div id="rigSummary" class="rig-summary"></div>
+        <div class="btn-row">
+          <button id="btnVariation" class="btn secondary" type="button">別の解釈で再生成</button>
+        </div>
+        <p class="note honest">※このMLPはルールベースの演出設計から生成した<strong>合成教師データ</strong>で学習した軽量モデルです（実在楽曲のラベル学習ではありません）。特徴量スライダーを手動で動かすと即座に再推論します。</p>
+      </section>
+
+      <section class="group">
+        <div class="group-head">
+          <span class="group-title">SAVE / LOAD</span>
+          <span class="group-hint">演出＋アレンジ設定</span>
+        </div>
+        <div class="btn-row">
+          <button id="btnExportJson" class="btn secondary" type="button">JSON書き出し</button>
+          <button id="btnImportJson" class="btn secondary" type="button">JSON読み込み</button>
+        </div>
+        <p class="note">タイムライン、特徴量、ステージ/画面の上書き、グルーヴ・拍オフセット・強度・カメラ・展開オーバーライドを1つのJSONに保存/復元します。</p>
+        <p class="note shortcuts">ショートカット：<code>Space</code> 再生/停止 ／ <code>H</code> 鑑賞モード ／ <code>1-5</code> カメラ ／ <code>← →</code> 5秒シーク ／ <code>T</code> タップテンポ</p>
+      </section>
+    </div>
+  </aside>
+
+  <section id="ytDock" class="hidden" aria-label="YouTube同期プレイヤー">
+    <div class="yt-head">
+      <div class="yt-head-left">
+        <span class="yt-icon" aria-hidden="true">▶</span>
+        <div class="yt-head-text">
+          <div id="ytTitle" class="yt-title">YouTube Player</div>
+          <div id="ytStatus" class="yt-status">待機中</div>
+        </div>
+      </div>
+      <button id="ytCollapseBtn" class="icon-btn" type="button" aria-label="プレイヤーを開閉" aria-expanded="true">▾</button>
+    </div>
+    <div class="yt-body" id="ytBody"><div id="ytMount"></div></div>
+  </section>
+
+  <footer id="transport" class="glass">
+    <button id="btnPlay" class="play-btn" type="button" aria-label="再生 / 一時停止"><span id="playIcon">❚❚</span></button>
+    <div class="transport-main">
+      <div class="transport-meta">
+        <span id="sectionNow">INTRO · イントロ</span>
+        <span id="overrideNow" class="override-chip hidden">MANUAL</span>
+        <span id="timeNow">00:00 / 00:00</span>
+      </div>
+      <div id="timelineBar" class="timeline" role="slider" tabindex="0" aria-label="再生位置" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="tlSegs" class="tl-segs"></div>
+        <div id="playhead" class="playhead"></div>
+      </div>
+    </div>
+  </footer>
+
+  <div id="appreciationHint" aria-hidden="true">画面をタップでUIを表示</div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <input type="file" id="jsonFile" accept="application/json,.json" hidden>
+  <input type="file" id="audioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" hidden>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
