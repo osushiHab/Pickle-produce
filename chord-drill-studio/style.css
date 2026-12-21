@@ -37,6 +37,10 @@
   --role-seventh: #6D28D9;
   --role-tension: #047857;
   --on-role: #FFFFFF;
+  --kb-left: #7C3AED;
+  --kb-left-ink: #FFFFFF;
+  --kb-right: #0F766E;
+  --kb-right-ink: #FFFFFF;
   /* ChordTube measured pitch-class colors (light) */
   --ct-pc-0: #E5484D;
   --ct-pc-1: #EF7B20;
@@ -97,6 +101,10 @@
     --role-seventh: #A78BFA;
     --role-tension: #34D399;
     --on-role: #0B0D12;
+    --kb-left: #7C3AED;
+    --kb-left-ink: #FFFFFF;
+    --kb-right: #5EEAD4;
+    --kb-right-ink: #04302C;
     /* ChordTube colors lightened for dark contrast (>= 4.5:1 on dark surfaces) */
     --ct-pc-0: #EE868A;
     --ct-pc-1: #F4A86C;
@@ -149,6 +157,10 @@
   --role-seventh: #A78BFA;
   --role-tension: #34D399;
   --on-role: #0B0D12;
+  --kb-left: #7C3AED;
+  --kb-left-ink: #FFFFFF;
+  --kb-right: #5EEAD4;
+  --kb-right-ink: #04302C;
   /* ChordTube colors lightened for dark contrast (>= 4.5:1 on dark surfaces) */
   --ct-pc-0: #EE868A;
   --ct-pc-1: #F4A86C;
@@ -519,6 +531,80 @@ select:focus, input:focus, textarea:focus { border-color: var(--primary); box-sh
   box-shadow: 0 0 0 2px #FFFFFF, 0 1px 3px rgba(0, 0, 0, .35); pointer-events: none;
 }
 .piano.compact .pk-key.bass-key::after { width: 7px; height: 7px; top: 5px; }
+
+/* ---------------------------------------------- KEYBOARD GUIDE (fingers / hands / octave marks) */
+.piano-wrap { position: relative; min-width: 0; }
+.pk-octmarks { position: relative; height: 15px; margin-top: 2px; pointer-events: none; }
+.pk-octmark {
+  position: absolute; top: 1px; transform: translateX(-50%);
+  font-size: 10.5px; font-weight: 800; line-height: 1; color: var(--muted);
+  letter-spacing: .01em; white-space: nowrap;
+}
+/* Finger number badge (1-5) on a held key */
+.pk-finger {
+  position: relative; z-index: 2; pointer-events: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; aspect-ratio: 1 / 1; max-width: 84%; flex: 0 0 auto;
+  border-radius: 50%; background: #10151F; color: #FFFFFF;
+  font-size: 11px; font-weight: 800; line-height: 1; letter-spacing: 0;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .92), 0 1px 2px rgba(0, 0, 0, .35);
+  margin-bottom: 2px; font-variant-numeric: tabular-nums;
+}
+.pk-key.black .pk-finger { width: 13px; font-size: 8.5px; margin-bottom: 1px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .85); }
+.piano.compact .pk-finger { width: 15px; font-size: 9px; margin-bottom: 1px; }
+.piano.compact .pk-key.black .pk-finger { width: 11px; font-size: 7.5px; }
+.pk-key.hand-left .pk-finger { background: var(--kb-left); color: var(--kb-left-ink); }
+/* Left-hand (bass/root) accent: purple instead of the role colour */
+.pk-key.white.hand-left {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--kb-left) 22%, #FFFFFF), color-mix(in srgb, var(--kb-left) 48%, #FFFFFF));
+  box-shadow: inset 0 -7px 0 var(--kb-left);
+}
+.pk-key.black.hand-left {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--kb-left) 58%, #05070B), color-mix(in srgb, var(--kb-left) 82%, #05070B));
+  box-shadow: inset 0 -4px 0 color-mix(in srgb, var(--kb-left) 70%, #FFFFFF), 0 3px 5px rgba(0, 0, 0, .4);
+  color: #FFFFFF;
+}
+.pk-key.white.hand-left .pk-finger { box-shadow: 0 0 0 1.5px #FFFFFF, 0 1px 2px rgba(0, 0, 0, .35); }
+/* Hand toggle sits under the keyboard/guitar switch */
+.pk-key.black .pk-role { padding: 0 1px; font-size: 7.5px; max-width: 100%; }
+/* Keys that only echo the chord tone in another octave (not part of the held voicing) */
+.pk-key.tone-echo { opacity: .55; }
+.pk-key.black.hand-left .pk-finger, .pk-key.white.hand-left .pk-finger { background: var(--kb-left); color: var(--kb-left-ink); }
+.kb-panel-right .kb-chip { --role-color: var(--kb-right); }
+.kb-panel-right .kb-chip-f { background: var(--kb-right); color: var(--kb-right-ink); }
+.kb-guide + p.tiny { margin-top: 6px; }
+.kb-hands-seg { margin: 8px 0 2px; align-self: flex-start; }
+.kb-guide { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 4px; }
+.kb-hands-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.kb-panel {
+  min-width: 0; border: 1px solid var(--border); border-radius: 14px;
+  padding: 9px 10px 8px; background: var(--surface);
+}
+.kb-panel-left { border-color: color-mix(in srgb, var(--kb-left) 30%, var(--border)); }
+.kb-hand-head { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; font-size: 12.5px; font-weight: 800; color: var(--text); line-height: 1.2; }
+.kb-hand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+.kb-hand-dot.left { background: var(--kb-left); }
+.kb-hand-sub { margin-left: auto; font-size: 10px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.kb-chips { display: flex; flex-wrap: wrap; gap: 5px 6px; margin-top: 7px; min-width: 0; }
+.kb-chip {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 9px 2px 3px;
+  border-radius: 999px; font-size: 12px; line-height: 1.1; white-space: nowrap;
+  background: color-mix(in srgb, var(--role-color, var(--accent)) 15%, var(--surface-2)); color: var(--text);
+}
+.kb-chip strong { font-weight: 800; }
+.kb-chip small { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.kb-chip-f {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  border-radius: 50%; background: #10151F; color: #FFFFFF; font-size: 10.5px; font-weight: 800; flex: 0 0 auto;
+}
+.kb-panel-left .kb-chip { --role-color: var(--kb-left); }
+.kb-panel-left .kb-chip-f { background: var(--kb-left); color: var(--kb-left-ink); }
+.kb-footnote { margin: 2px 2px 0; line-height: 1.55; }
+.kb-both-head { justify-content: flex-start; margin-top: 8px; }
+@media (min-width: 640px) {
+  .kb-guide[data-hands="both"] .kb-hands-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .detail-card.instrument-card.kb-both { grid-column: 1 / -1; }
+}
 
 /* ------------------------------------------------------------- GUITAR SVG */
 .chord-diagram { width: 100%; max-width: 200px; height: auto; display: block; margin: 0 auto; }

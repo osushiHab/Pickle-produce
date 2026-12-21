@@ -40,7 +40,7 @@
   const DEFAULT_SETTINGS = {
     theme: 'system', instrument: 'piano', volume: 0.82, playStyle: 'chord',
     octave: 4, hintKeyboard: false, hintFretboard: false, customSec: 7,
-    chordTubeColors: true, silentModePlayback: false
+    chordTubeColors: true, silentModePlayback: false, keyboardHands: 'right'
   };
   const ENGINE_LABELS = { webaudio: 'Web Audio', mp3: 'MP3フォールバック' };
   const SOUND_ACTIONS = { 'pr-play': 1, 'detail-play': 1, 'detail-arp': 1, 'test-audio': 1, 'play-prog': 1, 'play-song': 1, 'ai-next-play': 1 };
@@ -866,8 +866,19 @@
     var baseOct = opts.baseOctave != null ? opts.baseOctave : state.settings.octave;
     baseOct = clamp(baseOct, 0, 7);
     var toneByPc = {};
-    if (parsed && parsed.tones) parsed.tones.forEach(function (t) { toneByPc[t.pc] = t; });
+    // opts.colorPcs (optional) narrows the coloured keys to one hand's notes.
+    if (opts.colorPcs) {
+      Object.keys(opts.colorPcs).forEach(function (pc) { toneByPc[pc] = opts.colorPcs[pc]; });
+    } else if (parsed && parsed.tones) parsed.tones.forEach(function (t) { toneByPc[t.pc] = t; });
     var bassPc = (parsed && parsed.bassPc != null && !isNaN(parsed.bassPc)) ? Number(parsed.bassPc) : null;
+    if (opts.bassDot === false) bassPc = null;
+    var fingerMap = opts.fingerMap || null;
+    var isLeftHand = opts.hand === 'left';
+    function fingerOf(midi) {
+      if (!fingerMap) return null;
+      var f = fingerMap[midi];
+      return (f != null && f >= 1 && f <= 5) ? Number(f) : null;
+    }
     // Piano geometry: 7 white keys per octave (C D E F G A B) split the width
     // equally; the 5 black keys sit centered on the white-key boundaries after
     // C, D, F, G, A only — never on E–F (index 2→3) or B–C (index 6→next C).
@@ -875,7 +886,7 @@
     var blacks = [{ pc: 1, after: 0 }, { pc: 3, after: 1 }, { pc: 6, after: 3 }, { pc: 8, after: 4 }, { pc: 10, after: 5 }];
     var totalWhite = octaves * 7;
     var wPct = 100 / totalWhite;
-    var html = '<div class="piano' + (opts.compact ? ' compact' : '') + '" data-piano role="group" aria-label="ピアノ鍵盤（' + baseOct + '〜' + (baseOct + octaves - 1) + 'オクターブ）">';
+    var html = '<div class="piano' + (opts.compact ? ' compact' : '') + (isLeftHand ? ' left-hand-piano' : '') + '" data-piano role="group" aria-label="ピアノ鍵盤（' + baseOct + '〜' + (baseOct + octaves - 1) + 'オクターブ）">';
     for (var o = 0; o < octaves; o++) {
       var oct = baseOct + o;
       for (var wi = 0; wi < 7; wi++) {
@@ -883,10 +894,15 @@
         var midi = (oct + 1) * 12 + pc;
         var tone = toneByPc[pc];
         var isBass = bassPc != null && pc === bassPc;
+        var finger = fingerOf(midi);
+        var echo = false;
+        if (opts.colorMidis) { if (!opts.colorMidis[midi]) tone = null; }
+        else if (fingerMap && tone && !finger) echo = true;
         var name = T.SHARP_NAMES[pc] + oct;
         var roleTxt = tone ? ((tone.degreeName || tone.role || '') + ' ' + tone.label) : '';
-        var aria = name + (tone ? '（' + roleTxt + '）' : '') + (isBass ? '・ベース' : '');
-        html += '<button type="button" class="pk-key white' + (tone ? ' role-' + tone.group : '') + (isBass ? ' bass-key' : '') + '" data-midi="' + midi + '" data-pc="' + pc + '"' + (isBass ? ' data-bass="1"' : '') + ' aria-label="' + escapeAttr(aria) + '">' +
+        var aria = name + (tone ? '（' + roleTxt + '）' : '') + (isBass ? '・ベース' : '') + (finger ? '・指' + finger : '');
+        html += '<button type="button" class="pk-key white' + (tone ? (isLeftHand ? ' hand-left' : ' role-' + tone.group) : '') + (isBass ? ' bass-key' : '') + (finger ? ' has-finger' : '') + (echo ? ' tone-echo' : '') + '" data-midi="' + midi + '" data-pc="' + pc + '"' + (isBass ? ' data-bass="1"' : '') + ' aria-label="' + escapeAttr(aria) + '">' +
+          (finger ? '<span class="pk-finger" data-finger="' + finger + '" aria-hidden="true">' + finger + '</span>' : '') +
           (tone ? '<span class="pk-role" aria-hidden="true">' + escapeHtml(tone.label) + '</span>' : '') +
           '<span class="pk-note">' + name + '</span></button>';
       }
@@ -899,19 +915,99 @@
         var midi2 = (oct2 + 1) * 12 + pc2;
         var tone2 = toneByPc[pc2];
         var isBass2 = bassPc != null && pc2 === bassPc;
+        var finger2 = fingerOf(midi2);
+        var echo2 = false;
+        if (opts.colorMidis) { if (!opts.colorMidis[midi2]) tone2 = null; }
+        else if (fingerMap && tone2 && !finger2) echo2 = true;
         var boundary = (o2 * 7 + b.after + 1) * wPct;
         var width = wPct * 0.62;
         var left = boundary - width / 2;
         var bname = T.SHARP_NAMES[pc2] + oct2;
         var roleTxt2 = tone2 ? ((tone2.degreeName || tone2.role || '') + ' ' + tone2.label) : '';
-        var aria2 = bname + (tone2 ? '（' + roleTxt2 + '）' : '') + (isBass2 ? '・ベース' : '');
-        html += '<button type="button" class="pk-key black' + (tone2 ? ' role-' + tone2.group : '') + (isBass2 ? ' bass-key' : '') + '" data-midi="' + midi2 + '" data-pc="' + pc2 + '"' + (isBass2 ? ' data-bass="1"' : '') + ' style="left:' + left.toFixed(3) + '%;width:' + width.toFixed(3) + '%" aria-label="' + escapeAttr(aria2) + '">' +
+        var aria2 = bname + (tone2 ? '（' + roleTxt2 + '）' : '') + (isBass2 ? '・ベース' : '') + (finger2 ? '・指' + finger2 : '');
+        html += '<button type="button" class="pk-key black' + (tone2 ? (isLeftHand ? ' hand-left' : ' role-' + tone2.group) : '') + (isBass2 ? ' bass-key' : '') + (finger2 ? ' has-finger' : '') + (echo2 ? ' tone-echo' : '') + '" data-midi="' + midi2 + '" data-pc="' + pc2 + '"' + (isBass2 ? ' data-bass="1"' : '') + ' style="left:' + left.toFixed(3) + '%;width:' + width.toFixed(3) + '%" aria-label="' + escapeAttr(aria2) + '">' +
+          (finger2 ? '<span class="pk-finger" data-finger="' + finger2 + '" aria-hidden="true">' + finger2 + '</span>' : '') +
           (tone2 ? '<span class="pk-role" aria-hidden="true">' + escapeHtml(tone2.label) + '</span>' : '') +
           '<span class="pk-note">' + bname + '</span></button>';
       }
     }
     html += '</div>';
+    if (opts.octaveMarks) {
+      // Octave landmark labels (C3 / C4 / C5 ...) under the C key of each octave.
+      var marks = '<div class="pk-octmarks" aria-hidden="true">';
+      for (var om = 0; om < octaves; om++) {
+        var cCenter = (om * 7 + 0.5) * wPct;
+        marks += '<span class="pk-octmark" style="left:' + cCenter.toFixed(3) + '%">C' + (baseOct + om) + '</span>';
+      }
+      marks += '</div>';
+      return '<div class="piano-wrap">' + html + marks + '</div>';
+    }
     return html;
+  }
+
+  /* ------------------------------------------- keyboard guide (fingers/hands)
+     Renders the keyboard guide from Theory.keyboardGuide():
+       - per-key finger number badges (1-5) on the held notes
+       - legend chips ("1 D4 親指") right under the keyboard
+       - octave landmark labels (C3 / C4 / C5)
+       - "right" (右手だけ): one 2-octave keyboard, all chord tones coloured
+       - "both" (両手で): left hand (bass/root, C3–B3, purple) + right hand
+         (remaining tones, C4–B5) in two panels (stacked on narrow phones). */
+  function kbChipHTML(note) {
+    return '<span class="kb-chip role-' + (note.group || 'root') + '" data-finger="' + note.finger + '"><span class="kb-chip-f" aria-hidden="true">' + note.finger + '</span><strong>' + escapeHtml(note.name) + '</strong><small>' + escapeHtml(note.fingerName) + '</small></span>';
+  }
+  function kbFootnoteHTML() {
+    return '<p class="kb-footnote tiny muted">鍵盤の1は親指、5は小指。C4は中央のド。指番号は一例なので、手がつらいときは無理に広げないでね。</p>';
+  }
+  function keyboardGuideHTML(parsed, opts) {
+    opts = opts || {};
+    var oct = opts.octave != null ? opts.octave : state.settings.octave;
+    var hands = opts.hands === 'both' ? 'both' : 'right';
+    var guide = T.keyboardGuide(parsed, { octave: oct, hands: hands });
+    if (!guide.ok) return keyboardHTML(parsed, { octaves: 2, baseOctave: oct, compact: opts.compact });
+    function fingerMapOf(hand) {
+      var m = {};
+      hand.notes.forEach(function (n) { m[n.midi] = n.finger; });
+      return m;
+    }
+    function colorMapOf(hand) {
+      var m = {};
+      hand.notes.forEach(function (n) {
+        if (n.tone) m[n.pc] = { pc: n.pc, label: n.label, group: n.group, role: n.role, degreeName: n.degreeName };
+      });
+      return m;
+    }
+    function midiMapOf(hand) {
+      var m = {};
+      hand.notes.forEach(function (n) { m[n.midi] = true; });
+      return m;
+    }
+    if (hands === 'both') {
+      var left = guide.left, right = guide.right;
+      var leftPiano = keyboardHTML(parsed, {
+        octaves: left.octaves, baseOctave: left.baseOctave, compact: opts.compact,
+        colorPcs: colorMapOf(left), colorMidis: midiMapOf(left), fingerMap: fingerMapOf(left), hand: 'left', bassDot: false, octaveMarks: true
+      });
+      var rightPiano = keyboardHTML(parsed, {
+        octaves: right.octaves, baseOctave: right.baseOctave, compact: opts.compact,
+        colorPcs: colorMapOf(right), colorMidis: midiMapOf(right), fingerMap: fingerMapOf(right), hand: 'right', bassDot: false, octaveMarks: true
+      });
+      return '<div class="kb-guide kb-guide-both" data-hands="both">' +
+        '<div class="kb-hands-grid">' +
+        '<div class="kb-panel kb-panel-left"><div class="kb-hand-head"><span class="kb-hand-dot left" aria-hidden="true"></span>左手<span class="kb-hand-sub">ベース／ルート C3〜</span></div>' + leftPiano +
+        '<div class="kb-chips" aria-label="左手の指番号">' + (left.notes.length ? left.notes.map(kbChipHTML).join('') : '<span class="tiny muted">左手の音はありません</span>') + '</div></div>' +
+        '<div class="kb-panel kb-panel-right"><div class="kb-hand-head"><span class="kb-hand-dot right" aria-hidden="true"></span>右手<span class="kb-hand-sub">残りの構成音 C4〜</span></div>' + rightPiano +
+        '<div class="kb-chips" aria-label="右手の指番号">' + (right.notes.length ? right.notes.map(kbChipHTML).join('') : '<span class="tiny muted">右手の音はありません（左手のみ）</span>') + '</div></div>' +
+        '</div>' + kbFootnoteHTML() + '</div>';
+    }
+    var r = guide.right;
+    var rightOnlyPiano = keyboardHTML(parsed, {
+      octaves: r.octaves, baseOctave: r.baseOctave, compact: opts.compact,
+      fingerMap: fingerMapOf(r), octaveMarks: true
+    });
+    return '<div class="kb-guide kb-guide-right" data-hands="right">' + rightOnlyPiano +
+      '<div class="kb-chips" aria-label="指番号">' + r.notes.map(kbChipHTML).join('') + '</div>' +
+      kbFootnoteHTML() + '</div>';
   }
   function legendHTML() {
     return '<div class="legend" aria-label="役割の色分け凡例">' +
@@ -1374,12 +1470,20 @@
     if (weak) html += '<p class="tiny weak-note">' + svgIcon('flag') + ' 手動で「苦手」登録中 — 練習で優先的に出題されます。</p>';
     html += '</div>';
 
-    html += '<div class="detail-card instrument-card">';
+    var kbHands = state.settings.keyboardHands === 'both' ? 'both' : 'right';
+    html += '<div class="detail-card instrument-card' + (state.detailView === 'keys' && kbHands === 'both' ? ' kb-both' : '') + '">';
     html += '<div class="seg small" role="tablist" aria-label="表示切替"><button class="' + (state.detailView === 'keys' ? 'active' : '') + '" data-act="detail-view" data-view="keys" role="tab" aria-selected="' + (state.detailView === 'keys') + '">鍵盤</button><button class="' + (state.detailView === 'guitar' ? 'active' : '') + '" data-act="detail-view" data-view="guitar" role="tab" aria-selected="' + (state.detailView === 'guitar') + '">ギター</button></div>';
     if (state.detailView === 'keys') {
       var oct = state.detailOctave;
-      html += '<div class="inst-head"><button class="icon-btn" data-act="detail-oct-dec" aria-label="オクターブを下げる">' + svgIcon('chevron-left') + '</button><span class="oct-label">C' + oct + ' 〜 B' + (oct + 1) + '（2オクターブ）</span><button class="icon-btn" data-act="detail-oct-inc" aria-label="オクターブを上げる">' + svgIcon('chevron-right') + '</button></div>';
-      html += keyboardHTML(parsed, { octaves: 2, baseOctave: oct });
+      html += '<div class="seg small kb-hands-seg" role="tablist" aria-label="鍵盤ガイドの手の表示切替">' +
+        '<button class="' + (kbHands === 'right' ? 'active' : '') + '" data-act="detail-hands" data-hands="right" role="tab" aria-selected="' + (kbHands === 'right') + '">右手だけ</button>' +
+        '<button class="' + (kbHands === 'both' ? 'active' : '') + '" data-act="detail-hands" data-hands="both" role="tab" aria-selected="' + (kbHands === 'both') + '">両手で</button></div>';
+      if (kbHands === 'right') {
+        html += '<div class="inst-head"><button class="icon-btn" data-act="detail-oct-dec" aria-label="オクターブを下げる">' + svgIcon('chevron-left') + '</button><span class="oct-label">C' + oct + ' 〜 B' + (oct + 1) + '（2オクターブ）</span><button class="icon-btn" data-act="detail-oct-inc" aria-label="オクターブを上げる">' + svgIcon('chevron-right') + '</button></div>';
+      } else {
+        html += '<div class="inst-head kb-both-head"><span class="oct-label">左手 C3 〜 B3 ・ 右手 C4 〜 B5</span></div>';
+      }
+      html += keyboardGuideHTML(parsed, { octave: oct, hands: kbHands });
       html += '<p class="tiny muted">鍵盤をタップすると単音が鳴ります。オクターブ番号（C4など）と役割の色を表示しています。</p>';
     } else {
       html += '<div class="seg small sub" role="tablist"><button class="' + (state.detailGuitarTab === 'diagram' ? 'active' : '') + '" data-act="detail-gtab" data-tab="diagram" role="tab">コード図</button><button class="' + (state.detailGuitarTab === 'fretboard' ? 'active' : '') + '" data-act="detail-gtab" data-tab="fretboard" role="tab">指板</button></div>';
@@ -4148,6 +4252,7 @@
         if (obj.settings.volume != null && (typeof obj.settings.volume !== 'number' || obj.settings.volume < 0 || obj.settings.volume > 1)) errors.push('settings.volume は 0〜1 の数値である必要があります。');
         if (obj.settings.octave != null && (!Number.isInteger(obj.settings.octave) || obj.settings.octave < 1 || obj.settings.octave > 6)) errors.push('settings.octave は 1〜6 の整数である必要があります。');
         if (obj.settings.customSec != null && (typeof obj.settings.customSec !== 'number' || obj.settings.customSec < 1 || obj.settings.customSec > 300)) errors.push('settings.customSec は 1〜300 の数値である必要があります。');
+        if (obj.settings.keyboardHands != null && ['right', 'both'].indexOf(obj.settings.keyboardHands) < 0) errors.push('settings.keyboardHands は right / both のいずれかである必要があります。');
       }
     }
     if (obj.favs != null && (!Array.isArray(obj.favs) || !obj.favs.every(function (x) { return typeof x === 'string'; }))) errors.push('favs は文字列の配列である必要があります。');
@@ -4206,6 +4311,7 @@
       state.settings.octave = clamp(Math.round(state.settings.octave), 1, 6);
       state.settings.volume = clamp(state.settings.volume, 0, 1);
       state.settings.customSec = clamp(Math.round(state.settings.customSec), 1, 300);
+      if (state.settings.keyboardHands !== 'both') state.settings.keyboardHands = 'right';
       saveSettings(); applyTheme(); A.setInstrument(state.settings.instrument); A.setVolume(state.settings.volume);
       try { if (A.setAudioSessionMode) A.setAudioSessionMode(state.settings.silentModePlayback ? 'playback' : 'ambient'); } catch (e) {}
       state.practice.hintKeys = !!state.settings.hintKeyboard; state.practice.hintFret = !!state.settings.hintFretboard;
@@ -5103,6 +5209,11 @@
       case 'detail-gtab': state.detailGuitarTab = el.dataset.tab; renderDetailModal(); break;
       case 'detail-oct-dec': state.detailOctave = clamp(state.detailOctave - 1, 1, 6); renderDetailModal(); break;
       case 'detail-oct-inc': state.detailOctave = clamp(state.detailOctave + 1, 1, 6); renderDetailModal(); break;
+      case 'detail-hands':
+        state.settings.keyboardHands = el.dataset.hands === 'both' ? 'both' : 'right';
+        saveSettings();
+        renderDetailModal();
+        break;
       case 'detail-fing': state.detailFingIdx = Number(el.dataset.idx) || 0; renderDetailModal(); break;
       case 'practice-chord': focusChordPractice(chord); break;
 
@@ -5551,7 +5662,8 @@
       computeMasteryScore: computeMasteryScore, statusOf: statusOf,
       restoreBackupFromText: restoreBackupFromText, validateBackup: validateBackup,
       buildBackup: buildBackup, parseProgressionInput: parseProgressionInput,
-      keyboardHTML: keyboardHTML, chordDiagramSVG: chordDiagramSVG, fretboardSVG: fretboardSVG,
+      keyboardHTML: keyboardHTML, keyboardGuideHTML: keyboardGuideHTML, chordDiagramSVG: chordDiagramSVG, fretboardSVG: fretboardSVG,
+      openChordDetail: openChordDetail,
       midiNotesForChord: chordMidiNotes, enhanceHScrollBars: enhanceHScrollBars, updateHScrollBar: updateHScrollBar,
       refreshSlideIndicator: refreshSlideIndicator, slideMemory: slideMemory,
       findChordBankMatch: function (midis) { return A.findChordBankMatch ? A.findChordBankMatch(midis) : null; },

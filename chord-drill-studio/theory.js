@@ -1401,6 +1401,156 @@
     return { ok: false, errors: ['コードは文字列で指定してください。'] };
   }
 
+  /* ==================================================== KEYBOARD GUIDE
+     Pure voice-leading data for the on-screen piano guide:
+       - "right" (右手だけ): one closed root-position voicing at `octave`
+         (root at (octave+1)*12 + rootPc, every chord tone within the octave —
+         the same pitch classes the chord preview plays, without the slash bass).
+       - "both" (両手で): left hand = the slash bass if present, otherwise the
+         root, placed in the C3–B3 octave (purple accent). Right hand = the
+         remaining chord tones in the closed voicing from C4, with the left-hand
+         pitch class removed (so G/B => left B3, right G4 D5 — identical to the
+         sounding voicing).
+     Fingers are always 1..5 (thumb..pinky) and never repeat inside a hand.
+     Chords with more than 5 tones per hand drop the most expendable tones
+     (5th first, then the highest tensions) so a hand never needs >5 fingers.
+     Works for 1–2-note chords (single note => finger 1 right / 5 left) and
+     extended / altered chords. Returns { ok:false } for N.C. / unsupported. */
+  var FINGER_NAMES = { 1: '親指', 2: '人差し指', 3: '中指', 4: '薬指', 5: '小指' };
+  var GUIDE_RH_BASE_OCTAVE = 4;
+  var GUIDE_LH_BASE_OCTAVE = 3;
+
+  function fingerName(f) { return FINGER_NAMES[f] || ''; }
+  function midiOctave(m) { return Math.floor(Number(m) / 12) - 1; }
+
+  /* Right-hand fingering for ascending MIDI notes (1..5 notes). Standard
+     chord shape fingerings: triads 1-3-5 (clusters 1-2-3), seventh chords
+     1-2-3-5 (the reference Dm7-5 shape: D4 F4 Ab4 C5 => 1 2 3 5), five-note
+     shapes 1-2-3-4-5. Two notes pick 1 plus a finger matching the gap. */
+  function rightHandFingers(midis) {
+    var n = midis.length;
+    if (!n) return [];
+    var span = midis[n - 1] - midis[0];
+    if (n === 1) return [1];
+    if (n === 2) {
+      var gap = midis[1] - midis[0];
+      return [1, gap <= 2 ? 2 : gap <= 4 ? 3 : gap <= 7 ? 4 : 5];
+    }
+    if (n === 3) return span <= 4 ? [1, 2, 3] : [1, 3, 5];
+    if (n === 4) return span <= 5 ? [1, 2, 3, 4] : [1, 2, 3, 5];
+    return [1, 2, 3, 4, 5];
+  }
+
+  /* Closed root-position voicing at `octave` (root at (octave+1)*12+rootPc). */
+  function closedVoicing(parsed, octave) {
+    var rootPc = parsed.rootPc;
+    var baseMidi = (octave + 1) * 12 + rootPc;
+    var seen = {};
+    var out = [];
+    (parsed.tones || []).forEach(function (t) {
+      var rel = (t.pc - rootPc + 12) % 12;
+      var midi = baseMidi + rel;
+      if (seen[midi]) return;
+      seen[midi] = 1;
+      out.push({ midi: midi, pc: t.pc, tone: t });
+    });
+    out.sort(function (a, b) { return a.midi - b.midi; });
+    return out;
+  }
+
+  /* Keep at most 5 notes per hand: the 5th is the most dispensable tone, then
+     the highest tensions; root / 3rd / 7th are only dropped as a last resort. */
+  function reduceHandNotes(notes) {
+    if (notes.length <= 5) return notes;
+    function dropScore(n) {
+      var g = n.tone ? n.tone.group : '';
+      var iv = n.tone && typeof n.tone.interval === 'number' ? n.tone.interval : 0;
+      if (g === 'fifth') return 1000;           // dropped first
+      if (g === 'tension') return 10 + iv;      // higher tension interval dropped before lower
+      return 0;                                  // root/third/seventh: kept whenever possible
+    }
+    var arr = notes.slice();
+    while (arr.length > 5) {
+      var best = -1, bestScore = -1;
+      for (var i = 0; i < arr.length; i++) {
+        var sc = dropScore(arr[i]);
+        if (sc > bestScore) { bestScore = sc; best = i; }
+      }
+      if (best < 0) break;
+      arr.splice(best, 1);
+    }
+    return arr;
+  }
+
+  function guideNoteName(parsed, pc) {
+    if (parsed) {
+      if (parsed.bass != null && parsed.bassPc === pc) return parsed.bass;
+      if (parsed.tones) {
+        for (var i = 0; i < parsed.tones.length; i++) {
+          if (parsed.tones[i].pc === pc) return parsed.tones[i].note;
+        }
+      }
+      if (parsed.root != null && parsed.rootPc === pc) return parsed.root;
+    }
+    return SHARP_NAMES[pc] || '';
+  }
+
+  function keyboardGuide(parsed, opts) {
+    opts = opts || {};
+    var hands = opts.hands === 'both' ? 'both' : 'right';
+    var octave = clamp(Math.round(typeof opts.octave === 'number' ? opts.octave : GUIDE_RH_BASE_OCTAVE), 0, 7);
+    var out = {
+      ok: !!(parsed && parsed.supported && !parsed.isNoChord),
+      hands: hands, octave: octave,
+      right: { label: '右手', baseOctave: octave, octaves: 2, notes: [] },
+      left: null, all: []
+    };
+    if (!out.ok) return out;
+
+    function mkNote(entry, finger, hand) {
+      var pc = entry.pc;
+      var tone = entry.tone || null;
+      return {
+        midi: entry.midi, pc: pc, octave: midiOctave(entry.midi),
+        name: guideNoteName(parsed, pc) + midiOctave(entry.midi),
+        finger: finger, fingerName: fingerName(finger), hand: hand,
+        tone: tone,
+        role: tone ? tone.role : '', group: tone ? tone.group : '', label: tone ? tone.label : '',
+        degreeName: tone && tone.degreeName ? tone.degreeName : ''
+      };
+    }
+
+    if (hands === 'both') {
+      var hasSlashBass = parsed.bass != null && parsed.bassPc != null && !isNaN(parsed.bassPc);
+      var leftPc = hasSlashBass ? Number(parsed.bassPc) : parsed.rootPc;
+      var lhBase = clamp(opts.leftOctave != null ? Math.round(opts.leftOctave) : GUIDE_LH_BASE_OCTAVE, 0, 7);
+      var lhMidi = (lhBase + 1) * 12 + leftPc;
+      var lhTone = hasSlashBass
+        ? { note: parsed.bass, pc: leftPc, label: 'ベース', role: 'bass', group: 'root', degreeName: 'ベース', interval: null }
+        : { note: parsed.root, pc: leftPc, label: 'R', role: 'root', group: 'root', degreeName: 'ルート', interval: 0 };
+      out.left = {
+        label: '左手', baseOctave: lhBase, octaves: 1,
+        notes: [mkNote({ midi: lhMidi, pc: leftPc, tone: lhTone }, 5, 'left')]
+      };
+      var rhNotes = closedVoicing(parsed, GUIDE_RH_BASE_OCTAVE).filter(function (n) { return n.pc !== leftPc; });
+      rhNotes = reduceHandNotes(rhNotes);
+      var rhFingers = rightHandFingers(rhNotes.map(function (n) { return n.midi; }));
+      out.right = {
+        label: '右手', baseOctave: GUIDE_RH_BASE_OCTAVE, octaves: 2,
+        notes: rhNotes.map(function (n, i) { return mkNote(n, rhFingers[i], 'right'); })
+      };
+    } else {
+      var voicing = reduceHandNotes(closedVoicing(parsed, octave));
+      var fingers = rightHandFingers(voicing.map(function (n) { return n.midi; }));
+      out.right = {
+        label: '右手', baseOctave: octave, octaves: 2,
+        notes: voicing.map(function (n, i) { return mkNote(n, fingers[i], 'right'); })
+      };
+    }
+    out.all = (out.left ? out.left.notes : []).concat(out.right.notes);
+    return out;
+  }
+
   return {
     VERSION: VERSION,
     LETTERS: LETTERS, SHARP_NAMES: SHARP_NAMES, FLAT_NAMES: FLAT_NAMES, PC_NAMES: PC_NAMES,
@@ -1413,6 +1563,7 @@
     flatChordList: flatChordList,
     noteNameFromMidi: noteNameFromMidi, midiFromNote: midiFromNote, midiFromNoteName: midiFromNoteName,
     freqOfMidi: freqOfMidi, prefersFlats: prefersFlats, beatsPerBarFromTimeSig: beatsPerBarFromTimeSig,
-    validateChordData: validateChordData, spell: spell
+    validateChordData: validateChordData, spell: spell,
+    FINGER_NAMES: FINGER_NAMES, keyboardGuide: keyboardGuide, rightHandFingers: rightHandFingers
   };
 });
