@@ -613,6 +613,29 @@
     stopArpeggio();
     stopMp3All();
   }
+  /* Release ONLY voices started with opts._tag === tag (e.g. 'guide' chords from
+     the progression player). Unlike stopAll(), metronome clicks are left alone:
+     Web Audio clicks are bare oscillators (not in activeVoices), and in MP3
+     fallback mode clicks live in clickActive, which is not touched here. */
+  function stopTaggedVoices(tag, fadeMs) {
+    if (!tag) return 0;
+    var fade = Math.max(VOICE_STEAL_FADE, (fadeMs == null ? 80 : fadeMs) / 1000);
+    var released = 0;
+    activeVoices.slice().forEach(function (v) {
+      if (v.tag === tag && !v.released) { releaseVoice(v, fade); released++; }
+    });
+    for (var i = mp3ActiveVoices.length - 1; i >= 0; i--) {
+      var entry = mp3ActiveVoices[i];
+      if (entry.tag !== tag) continue;
+      entry.cancelled = true;
+      try { entry.el.pause(); } catch (e) {}
+      try { if (entry.el.currentTime !== 0) entry.el.currentTime = 0; } catch (e) {}
+      try { if (entry.startVol) entry.el.volume = entry.startVol; } catch (e) {}
+      mp3ActiveVoices.splice(i, 1);
+      released++;
+    }
+    return released;
+  }
   function releaseAllHeldNotes() {
     // Prevent stuck notes on visibility/app switches: release every voice that
     // is not a one-shot (i.e. still unreleased) unless pedal is down.
@@ -1377,7 +1400,7 @@
       p.then(function () { if (el.dataset) el.dataset.unlocked = '1'; })
         .catch(function (err) { handlePlayRejection(err, 'note'); });
     }
-    var entry = { id: ++mp3VoiceSeq, el: el, midi: midi, root: root, startedAt: startedAt, sustained: false, releasing: false, startVol: el.volume };
+    var entry = { id: ++mp3VoiceSeq, el: el, midi: midi, root: root, startedAt: startedAt, sustained: false, releasing: false, startVol: el.volume, tag: (opts && opts._tag) || null };
     mp3ActiveVoices.push(entry);
     enforceMp3VoiceCap();
     return { mp3: true, midi: midi, root: root, el: el, rate: rate, startedAt: startedAt };
@@ -1482,7 +1505,7 @@
     var entry = {
       id: ++mp3VoiceSeq, kind: 'chord', el: el, midi: midis[midis.length - 1], root: match.bankRootPc,
       rate: match.rate, chordKey: match.key, notes: midis.length, startedAt: startedAt,
-      sustained: false, releasing: false, startVol: vol
+      sustained: false, releasing: false, startVol: vol, tag: (opts && opts._tag) || null
     };
     mp3ActiveVoices.push(entry);
     enforceMp3VoiceCap();
@@ -1565,6 +1588,7 @@
           if (!v) v = playPianoFallbackNote(c, freq, midi, vel, opts); // until Salamander is decoded / if blocked
         }
         if (v && opts.hold) v.held = true;
+        if (v && opts._tag) v.tag = opts._tag;
         playStats.webaudioNotes++;
         perf.noteOns++;
         perf.lastNoteOnAt = tEntry;
@@ -1579,6 +1603,7 @@
         try {
           var fbVoice = playPianoFallbackNote(c, midiToFreq(midi), midi, vel, opts);
           if (fbVoice) {
+            if (opts._tag) fbVoice.tag = opts._tag;
             playStats.webaudioNotes++;
             perf.noteOns++;
             perf.lastNoteOnAt = tEntry;
@@ -1980,6 +2005,7 @@
     playArpeggio: playArpeggio,
     stopArpeggio: stopArpeggio,
     stopAll: stopAll,
+    stopTaggedVoices: stopTaggedVoices,
     playClick: playClick,
     unlock: unlock,
     prewarmChord: prewarmChord,

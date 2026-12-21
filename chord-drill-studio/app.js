@@ -788,6 +788,25 @@
   }
   function stopAllAudio() { A.stopAll(30); A.stopArpeggio(); releasePressedKey(); }
 
+  /* Guide playback (progression / song / song DB): sound the chord of the event
+     the guide just entered. Voices are tagged 'guide' so switching chords, or
+     pausing/stopping the guide, releases only the previous guide chord — never
+     the metronome clicks (separate path in audio.js) or the user's held notes.
+     N.C. and unsupported notations are skipped safely (and silence the previous
+     chord). Practice guide playback never calls this (no answer leaking). */
+  function triggerGuideChord(idx, ev) {
+    silenceGuideChord();
+    if (!ev || ev.isNoChord || !ev.parsed || !ev.parsed.supported) return;
+    var midis = chordMidiNotes(ev.parsed, state.settings.octave);
+    if (!midis.length) return;
+    try {
+      A.playChord(midis, { instrument: state.settings.instrument, velocity: 0.84, strum: 0, _tag: 'guide' });
+    } catch (e) {}
+  }
+  function silenceGuideChord(fadeMs) {
+    try { if (A.stopTaggedVoices) A.stopTaggedVoices('guide', fadeMs == null ? 90 : fadeMs); } catch (e) {}
+  }
+
   /* ------------------------------------------------------------ theme / init */
   function applyTheme() {
     var th = state.settings.theme || 'system';
@@ -1446,7 +1465,8 @@
     $('#songsPlayerDock').classList.remove('hidden');
     gp.load(ev.events, {
       title: prog.name, key: prog.key || 'C', bpm: prog.bpm || 100, beatsPerBar: ev.beatsPerBar || 4,
-      repeat: false, metronome: true, speed: 1
+      repeat: false, metronome: true, speed: 1,
+      onIndexSound: triggerGuideChord
     });
     gp.play();
     pushRecent('prog', prog.id);
@@ -1461,7 +1481,8 @@
     gp.load(ev.events, {
       title: song.title, key: song.key || (parsed.meta && parsed.meta.key) || 'C',
       bpm: song.bpm || (parsed.meta && parsed.meta.bpm) || 100,
-      beatsPerBar: ev.beatsPerBar || 4, repeat: false, metronome: true, speed: 1
+      beatsPerBar: ev.beatsPerBar || 4, repeat: false, metronome: true, speed: 1,
+      onIndexSound: triggerGuideChord
     });
     gp.play();
     pushRecent('song', song.id);
@@ -1684,6 +1705,7 @@
     this.lastTick = 0;
     this.activeIndex = -1;
     this.lastBeat = -1;
+    this.soundIndex = -1; // last event index whose guide chord was triggered
     this.destroyed = false;
     this.build();
     this.bind();
@@ -1751,7 +1773,7 @@
       var btn = e.target.closest ? e.target.closest('.timeline-event') : null;
       if (!btn) return;
       var idx = parseInt(btn.dataset.idx, 10);
-      if (!isNaN(idx) && self.events[idx]) { A.unlock(); self.beatPos = self.events[idx].startBeat; self.lastBeat = -1; self.evaluate(); }
+      if (!isNaN(idx) && self.events[idx]) { A.unlock(); self.beatPos = self.events[idx].startBeat; self.lastBeat = -1; self.soundIndex = -1; self.evaluate(); }
     });
   };
   GuidePlayer.prototype.notifyChange = function () {
@@ -1770,7 +1792,7 @@
     this.repeat = !!this.meta.repeat;
     this.metronome = this.meta.metronome != null ? !!this.meta.metronome : true;
     this.beatsPerBar = this.meta.beatsPerBar || 4;
-    this.beatPos = 0; this.lastBeat = -1; this.activeIndex = -1;
+    this.beatPos = 0; this.lastBeat = -1; this.activeIndex = -1; this.soundIndex = -1;
     this.titleEl.textContent = this.meta.title || 'コード進行';
     this.metaEl.textContent = (this.meta.key || 'C') + ' ・ ' + this.bpm + ' BPM ・ ' + this.beatsPerBar + '/4 拍';
     this.renderTimeline();
@@ -1813,6 +1835,9 @@
     this.playing = true;
     this.lastTick = performance.now();
     this.lastBeat = -1;
+    // Always trigger the chord at the start / resume position (even when the
+    // active index is unchanged since load() or from before a pause).
+    this.soundIndex = -1;
     this.playBtn.innerHTML = svgIcon('pause') + '<span>一時停止</span>';
     this.playBtn.setAttribute('aria-label', '一時停止');
     var self = this;
@@ -1832,12 +1857,15 @@
       this.playBtn.setAttribute('aria-label', '再生');
       if (!silent && this.meta.onStateChange) this.meta.onStateChange(false);
     }
+    this.soundIndex = -1;
+    silenceGuideChord(60);
     try { if (A.setBusyHold) A.setBusyHold(this._holdName, false); } catch (e) {}
   };
   GuidePlayer.prototype.stop = function (silent) {
     this.playing = false;
     clearInterval(this.timer); this.timer = null;
-    this.beatPos = 0; this.lastBeat = -1;
+    this.beatPos = 0; this.lastBeat = -1; this.soundIndex = -1;
+    silenceGuideChord(80);
     this.playBtn.innerHTML = svgIcon('play') + '<span>再生</span>';
     this.updateBeatDots(-1);
     this.highlight(this.events.length ? 0 : -1);
@@ -1858,6 +1886,7 @@
       if (this.repeat) {
         this.beatPos = this.beatPos % this.totalBeats;
         this.lastBeat = -1;
+        this.soundIndex = -1; // repeat wrap: re-trigger the first chord (even a 1-chord loop)
       } else {
         this.beatPos = this.totalBeats;
         this.evaluate(true);
@@ -1892,6 +1921,15 @@
       if (idx >= 0 && this.meta.onIndexChange) this.meta.onIndexChange(idx, this.events[idx]);
     } else if (idx !== this.activeIndex) {
       this.highlight(idx);
+    }
+    // Chord sound has its own tracker (independent of activeIndex / onIndexChange
+    // so practice mode keeps its exact question-sync behaviour). Fires on start,
+    // every chord change, resume, repeat wrap and timeline taps.
+    if (idx >= 0 && idx !== this.soundIndex) {
+      this.soundIndex = idx;
+      if (this.meta.onIndexSound) {
+        try { this.meta.onIndexSound(idx, this.events[idx], this); } catch (e) {}
+      }
     }
   };
   GuidePlayer.prototype.updateBeatDots = function (inBar) {
@@ -2010,7 +2048,7 @@
     var ev = T.buildEvents({ chords: song.chords || [], key: keyStr }, { defaultBeats: 4, beatsPerBar: 4, key: keyStr });
     var gp = ensureGuide('songs', $('#songsPlayerDock'));
     $('#songsPlayerDock').classList.remove('hidden');
-    gp.load(ev.events, { title: song.title, key: keyStr, bpm: 100, beatsPerBar: ev.beatsPerBar || 4, repeat: false, metronome: true, speed: 1 });
+    gp.load(ev.events, { title: song.title, key: keyStr, bpm: 100, beatsPerBar: ev.beatsPerBar || 4, repeat: false, metronome: true, speed: 1, onIndexSound: triggerGuideChord });
     gp.play();
     pushRecent('song', song.id);
     setTimeout(function () { var m = $('#songsPlayerDock .player'); if (m) m.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 60);
