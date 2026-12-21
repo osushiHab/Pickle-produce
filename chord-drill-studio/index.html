@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F3F5F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0D12" media="(prefers-color-scheme: dark)">
+<title>Chord Drill Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="ic-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h5v-5.5h3V20h5V9.5"/></symbol>
+  <symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="ic-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+  <symbol id="ic-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-chart" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M6.5 20v-6"/><path d="M11 20V8"/><path d="M15.5 20v-9"/><path d="M20 20V4"/></symbol>
+  <symbol id="ic-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></symbol>
+  <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></symbol>
+  <symbol id="ic-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1L3.2 9.4l6.1-.9z"/></symbol>
+  <symbol id="ic-flag" viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4.5h12l-2.5 4L17 12.5H5"/></symbol>
+  <symbol id="ic-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+  <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="ic-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+  <symbol id="ic-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></symbol>
+  <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+  <symbol id="ic-repeat" viewBox="0 0 24 24"><path d="M4 12a7 7 0 0 1 7-7h7"/><path d="m15 2.5 3 2.5-3 2.5"/><path d="M20 12a7 7 0 0 1-7 7H6"/><path d="m9 21.5-3-2.5 3-2.5"/></symbol>
+  <symbol id="ic-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
+  <symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 20h15"/></symbol>
+  <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M12 15V4"/><path d="m7.5 8 4.5-4.5L16.5 8"/><path d="M4.5 20h15"/></symbol>
+  <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-chevron-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+  <symbol id="ic-chevron-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+  <symbol id="ic-chevron-down" viewBox="0 0 24 24"><path d="m5 9.5 7 7 7-7"/></symbol>
+  <symbol id="ic-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></symbol>
+  <symbol id="ic-book" viewBox="0 0 24 24"><path d="M4 5.5A2 2 0 0 1 6 3.5h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 20.5a2 2 0 0 0 2-2"/></symbol>
+</svg>
+
+<div class="app-shell" id="appShell">
+  <aside class="rail" aria-label="サイドナビゲーション">
+    <div class="rail-brand">
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" class="glyph"><use href="#ic-music"></use></svg></div>
+      <div><strong>Chord Drill</strong><span>Studio</span></div>
+    </div>
+    <nav class="nav nav-rail" id="navRail">
+      <button class="nav-btn" data-tab="home"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-home"></use></svg></span><span>ホーム</span></button>
+      <button class="nav-btn" data-tab="library"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-grid"></use></svg></span><span>コード</span></button>
+      <button class="nav-btn" data-tab="songs"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-music"></use></svg></span><span>楽曲・進行</span></button>
+      <button class="nav-btn" data-tab="practice"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-play"></use></svg></span><span>練習</span></button>
+      <button class="nav-btn" data-tab="analysis"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-chart"></use></svg></span><span>分析</span></button>
+      <button class="nav-btn" data-tab="settings"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-settings"></use></svg></span><span>設定</span></button>
+    </nav>
+    <div class="rail-foot">
+      <p class="small muted">Offline / 全機能ローカル</p>
+      <p class="small muted" id="railEngine">音源: —</p>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar" id="topbar">
+      <div class="topbar-title">
+        <h1 id="screenTitle">ホーム</h1>
+        <p id="screenSubtitle" class="muted small">今日のドリルをはじめよう</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="engine-pill" id="enginePill" title="現在の音源エンジン">—</span>
+      </div>
+    </header>
+
+    <main id="main" class="content">
+      <!-- ================= HOME ================= -->
+      <section id="screen-home" class="screen" data-screen="home" aria-label="ホーム">
+        <div id="homeContent"></div>
+      </section>
+
+      <!-- ================= LIBRARY ================= -->
+      <section id="screen-library" class="screen hidden" data-screen="library" aria-label="コードライブラリ">
+        <div class="card search-card">
+          <div class="search-row">
+            <svg class="glyph search-ic" aria-hidden="true"><use href="#ic-search"></use></svg>
+            <input id="libSearch" type="search" placeholder="コード名・タイプで検索（例: Cmaj7, m7, メジャー）" autocomplete="off" enterkeyhint="search" aria-label="コード検索">
+            <button id="libSearchClear" class="icon-btn" aria-label="検索をクリア" data-act="lib-search-clear"><svg class="glyph" aria-hidden="true"><use href="#ic-x"></use></svg></button>
+          </div>
+          <div class="filter-row"><span class="filter-label">ルート</span><div class="chip-scroll" id="libRootChips"></div></div>
+          <div class="filter-row"><span class="filter-label">タイプ</span><div class="chip-scroll" id="libCatChips"></div></div>
+          <div class="filter-row"><span class="filter-label">難易度</span><div class="chip-scroll" id="libDiffChips"></div></div>
+        </div>
+        <div class="sec-head"><h2>コード一覧</h2><span id="libCount" class="muted small"></span></div>
+        <div id="libGrid" class="chord-grid"></div>
+        <div id="libEmpty" class="empty hidden">
+          <p class="empty-title">該当するコードがありません</p>
+          <p class="muted small">検索語や絞り込みを変えてみてください。</p>
+          <button class="btn sm" data-act="lib-reset-filters">絞り込みをリセット</button>
+        </div>
+      </section>
+
+      <!-- ================= SONGS / PROGRESSIONS ================= -->
+      <section id="screen-songs" class="screen hidden" data-screen="songs" aria-label="楽曲・コード進行">
+        <div class="seg-tabs" id="songsTabs" role="tablist" aria-label="楽曲・進行メニュー">
+          <button data-act="songs-tab" data-tab="progressions" role="tab">定番進行</button>
+          <button data-act="songs-tab" data-tab="songs" role="tab">楽曲</button>
+          <button data-act="songs-tab" data-tab="custom" role="tab">マイ進行</button>
+          <button data-act="songs-tab" data-tab="songdb" role="tab">楽曲DB</button>
+          <button data-act="songs-tab" data-tab="chordtube" role="tab">ChordTube連携</button>
+          <button data-act="songs-tab" data-tab="ai" role="tab">AI解析</button>
+        </div>
+        <div id="songsPlayerDock" class="player-dock hidden"></div>
+        <div id="panel-progressions" class="songs-panel"></div>
+        <div id="panel-songs" class="songs-panel hidden"></div>
+        <div id="panel-custom" class="songs-panel hidden"></div>
+        <div id="panel-songdb" class="songs-panel hidden"></div>
+        <div id="panel-chordtube" class="songs-panel hidden"></div>
+        <div id="panel-ai" class="songs-panel hidden"></div>
+      </section>
+
+      <!-- ================= PRACTICE ================= -->
+      <section id="screen-practice" class="screen hidden" data-screen="practice" aria-label="練習">
+        <div id="practiceSetup"></div>
+
+        <div id="practiceSession" class="hidden">
+          <div class="pr-exit-row">
+            <button class="btn ghost sm" data-act="pr-exit" aria-label="練習を終了"><svg class="glyph" aria-hidden="true"><use href="#ic-x"></use></svg><span>終了</span></button>
+            <span id="prModeChip" class="badge"></span>
+          </div>
+
+          <div id="prMixSteps" class="mix-steps hidden" aria-label="ミックスモードの手順"></div>
+
+          <div class="practice-card card">
+            <div id="prContext" class="pr-context muted small"></div>
+            <div id="prChord" class="big-chord" aria-live="polite">C</div>
+            <div id="prPrompt" class="pr-prompt"></div>
+            <div id="prHints" class="pr-hints hidden"></div>
+            <div class="hint-toggles" id="prHintToggles">
+              <button class="btn sm toggle" id="prToggleKeys" data-act="pr-toggle-keys" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#ic-music"></use></svg>鍵盤ヒント</button>
+              <button class="btn sm toggle" id="prToggleFret" data-act="pr-toggle-fret" aria-pressed="false">指板ヒント</button>
+            </div>
+            <div id="prAnswerArea" class="pr-answer"></div>
+            <div class="pr-sound-row">
+              <button class="btn tonal" id="prPlayBtn" data-act="pr-play"><svg class="glyph" aria-hidden="true"><use href="#ic-sound"></use></svg><span>聴く</span></button>
+              <button class="btn ghost sm" data-act="pr-stop-audio">停止</button>
+              <span id="prInstLabel" class="muted small"></span>
+            </div>
+            <div class="pr-next-row"><span class="muted small">次のコード</span><span id="prNext" class="next-chord">—</span></div>
+          </div>
+
+          <div id="practiceGuide" class="player-dock hidden"></div>
+
+          <div class="pr-top card" aria-label="進捗情報">
+            <div class="pr-progress-row">
+              <span id="prProgress" class="small muted"></span>
+              <div class="pr-streak" aria-label="連続正解">🔥 <span id="prStreak">0</span></div>
+            </div>
+            <div class="timer-track"><div id="prTimerFill" class="timer-fill"></div></div>
+            <div class="timer-row"><span id="prTimerLabel" class="small muted">時間制限なし</span><span id="prElapsed" class="elapsed">0.00s</span></div>
+          </div>
+
+          <div id="prFeedback" class="feedback hidden" aria-live="assertive"></div>
+
+          <div class="pr-explain-wrap">
+            <button id="prExplainToggle" class="btn ghost sm" data-act="pr-explain-toggle" aria-expanded="false"><svg class="glyph" aria-hidden="true"><use href="#ic-book"></use></svg>解説を表示</button>
+            <div id="prExplain" class="explain card hidden"></div>
+          </div>
+          <div class="pr-next-wrap"><button id="prNextBtn" class="btn primary hidden" data-act="pr-next">次へ</button></div>
+        </div>
+
+        <div id="practiceSummary" class="hidden"></div>
+      </section>
+
+      <!-- ================= ANALYSIS ================= -->
+      <section id="screen-analysis" class="screen hidden" data-screen="analysis" aria-label="分析">
+        <div id="analysisContent"></div>
+      </section>
+
+      <!-- ================= SETTINGS ================= -->
+      <section id="screen-settings" class="screen hidden" data-screen="settings" aria-label="設定">
+        <div id="settingsContent"></div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="nav nav-bottom" id="navBottom" aria-label="メインナビゲーション">
+    <button class="nav-btn" data-tab="home"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-home"></use></svg></span><span>ホーム</span></button>
+    <button class="nav-btn" data-tab="library"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-grid"></use></svg></span><span>コード</span></button>
+    <button class="nav-btn" data-tab="songs"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-music"></use></svg></span><span>楽曲</span></button>
+    <button class="nav-btn" data-tab="practice"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-play"></use></svg></span><span>練習</span></button>
+    <button class="nav-btn" data-tab="analysis"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-chart"></use></svg></span><span>分析</span></button>
+    <button class="nav-btn" data-tab="settings"><span class="nav-ic"><svg class="glyph" aria-hidden="true"><use href="#ic-settings"></use></svg></span><span>設定</span></button>
+  </nav>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+
+<script src="theory.js"></script>
+<script src="features-bundle.js"></script>
+<script src="audio.js"></script>
+<script src="ai-bundle.js"></script>
+<script src="docs-bundle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
