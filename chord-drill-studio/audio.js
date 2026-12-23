@@ -1983,9 +1983,49 @@
     };
   }
 
+  /* ---------------------------------------- audio-file decode / playback bus
+     Used by the audio-to-chord player (decodeAudioData + Web Audio buffer
+     playback). Keeps the single-AudioContext / no-<audio> policy intact. */
+  function getAnalysisContext() {
+    if (engineMode !== 'webaudio') return null;
+    attachListeners();
+    var c = ensureContext();
+    if (c) resumeContext();
+    return c;
+  }
+  function decodeAudioData(arrayBuffer) {
+    return new Promise(function (resolve, reject) {
+      var c = getAnalysisContext();
+      if (!c || typeof c.decodeAudioData !== 'function') {
+        reject(new Error('Web Audio decodeAudioData is not available'));
+        return;
+      }
+      var done = false;
+      function ok(buf) { if (!done) { done = true; resolve(buf); } }
+      function ng(err) { if (!done) { done = true; reject(err || new Error('decode failed')); } }
+      var p = null;
+      try {
+        p = c.decodeAudioData(arrayBuffer, ok, ng);
+      } catch (e) { ng(e); return; }
+      if (p && typeof p.then === 'function') p.then(ok, ng);
+    });
+  }
+  function getPlaybackTarget() {
+    if (engineMode !== 'webaudio') return null;
+    attachListeners();
+    var c = ensureContext();
+    if (!c) return null;
+    resumeContext();
+    markAudioActivity();
+    return { ctx: c, destination: master || c.destination };
+  }
+
   return {
     init: init,
     hasWebAudio: hasWebAudio,
+    getAnalysisContext: getAnalysisContext,
+    decodeAudioData: decodeAudioData,
+    getPlaybackTarget: getPlaybackTarget,
     getEngine: getEngine,
     getAudioContextStatus: getAudioContextStatus,
     getAudioDiagnostics: getAudioDiagnostics,

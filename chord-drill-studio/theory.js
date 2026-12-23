@@ -373,6 +373,9 @@
         if (/9/.test(no) && tones[2]) delete tones[2];
         remaining = remaining.slice(mm[1].length);
       } else if ((mm = /^(alt)/i.exec(remaining))) {
+        // "Calt" is the standard short form of a dominant altered chord: treat it as dom7 (+alt) so the
+        // quality label / canonical / harmony analysis match "C7alt" (notes stay C E G# Bb Db D#).
+        if (core.type === 'maj') { core.type = 'dom7'; feat.type = 'dom7'; tones = toneMap(baseTones('dom7')); }
         replaceRole(tones, 'fifth', TENSION_TONE['#5']);
         if (!getRoleTone('seventh')) applySeventh('min');
         tones[1] = cloneTone(TENSION_TONE.b9);

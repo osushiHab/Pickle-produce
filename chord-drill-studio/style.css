@@ -1237,3 +1237,214 @@ html.hscroll-dragging, html.hscroll-dragging * {
 .ai-audio-metrics { min-width: 100%; }
 .ai-export-out-wrap.hidden { display: none; }
 .ai-export-out { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; line-height: 1.5; background: var(--surface); user-select: text; -webkit-user-select: text; }
+
+/* =========================================================================
+   AUDIO-TO-CHORD PLAYER (音源ポン → 自動コード解析 → ChordTube風 同期画面)
+   ========================================================================= */
+.audio-drop-card {
+  position: relative; display: flex; flex-direction: column; gap: 10px; padding: 16px;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 7%, var(--surface)), var(--surface));
+}
+.audio-drop-card.dragover { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); }
+.adc-head { display: flex; gap: 12px; align-items: flex-start; }
+.adc-badge { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; font-size: 22px; border-radius: 14px; background: var(--primary-container); color: var(--on-primary-container); }
+.adc-head-text { min-width: 0; }
+.adc-title { font-size: 18px; }
+.adc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.adc-pick { flex: 1 1 230px; min-width: 0; max-width: 100%; cursor: pointer; white-space: normal; line-height: 1.25; text-align: center; }
+.adc-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.adc-demo { flex: 0 0 auto; min-height: 54px; padding: 12px 18px; font-size: 15px; }
+.adc-drop-hint { text-align: center; }
+.adc-privacy, .ap-local-note, .ap-privacy-line { display: flex; align-items: center; gap: 5px; color: var(--muted); margin: 0; }
+.adc-privacy .glyph { width: 13px; height: 13px; stroke-width: 2; }
+
+.home-audio-cta {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 16px;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 25%, var(--border)); cursor: pointer; color: var(--text);
+}
+.home-audio-cta:active { transform: scale(.99); }
+.hac-ic { font-size: 22px; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: var(--primary-container); color: var(--on-primary-container); flex: 0 0 auto; }
+.hac-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.hac-text strong { font-size: 15px; }
+.hac-text small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.home-audio-cta > .glyph { color: var(--muted); }
+
+#audioContent { max-width: 1120px; margin: 0 auto; width: 100%; }
+.ap-shell { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.ap-analyzing { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; padding: 22px 18px; }
+.ap-analyzing h2 { font-size: 20px; }
+.ap-an-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--border-strong); border-top-color: var(--primary); animation: apSpin .8s linear infinite; }
+@keyframes apSpin { to { transform: rotate(360deg); } }
+.ap-progress { width: 100%; height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.ap-progress-fill { height: 100%; border-radius: inherit; background: var(--primary); transition: width .18s ease; }
+.ap-error .ap-err-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.ap-top { display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; }
+.ap-filebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ap-filemeta { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 1px; }
+.ap-filemeta strong { font-size: 15px; overflow-wrap: anywhere; }
+.ap-transport { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ap-playbtn { min-height: 48px; padding: 10px 18px; font-size: 15px; min-width: 108px; }
+.ap-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 15px; white-space: nowrap; margin-left: 2px; }
+.ap-transport-side { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ap-speed-wrap { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--muted); font-weight: 600; }
+.ap-speed-wrap select { min-height: 36px; padding: 4px 24px 4px 8px; font-size: 13px; border-radius: 10px; }
+.ap-seek { width: 100%; height: 28px; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.ap-volrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ap-volrow > .glyph { width: 17px; height: 17px; color: var(--muted); }
+.ap-volrow input[type="range"] { width: 120px; max-width: 40vw; accent-color: var(--primary); }
+.ap-local-note { margin-left: auto; }
+
+.ap-stage { display: flex; flex-direction: column; gap: 10px; padding: 14px 12px 12px; overflow: hidden; }
+.ap-now { display: grid; grid-template-columns: minmax(56px, 1fr) minmax(0, 2.3fr) minmax(56px, 1fr); align-items: center; gap: 6px; }
+.ap-neighbor { border: 0; background: transparent; color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; min-height: 64px; border-radius: 14px; opacity: .92; transition: background .15s, opacity .15s; min-width: 0; }
+.ap-neighbor:active { background: var(--surface-2); }
+.ap-neighbor:disabled { opacity: .32; }
+.ap-nb-label { font-size: 10px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.ap-nb-sym { font-family: var(--font-chord); font-weight: 700; font-size: 20px; line-height: 1.05; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-current-wrap { text-align: center; min-width: 0; padding: 2px 2px 0; }
+.ap-current-label { font-weight: 700; letter-spacing: .04em; }
+.ap-current-chord { font-family: var(--font-chord); font-weight: 800; font-size: clamp(56px, 17vw, 88px); line-height: .98; letter-spacing: -.02em; overflow-wrap: anywhere; transition: transform .18s ease; }
+.ap-shell.is-playing .ap-current-chord { transform: scale(1.02); }
+.ap-nc { color: var(--muted); }
+.ap-meta-row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; min-height: 24px; }
+.ap-conf { font-size: 11.5px; font-weight: 700; color: var(--muted); background: var(--surface-2); padding: 3px 8px; border-radius: 999px; }
+.ap-fixbadge { font-size: 11px; font-weight: 700; color: var(--on-warn-container); background: var(--warn-container); padding: 3px 8px; border-radius: 999px; }
+.ap-remain { width: min(260px, 86%); height: 6px; border-radius: 999px; background: var(--surface-2); margin: 7px auto 3px; overflow: hidden; }
+.ap-remain-fill { height: 100%; width: 100%; border-radius: inherit; background: var(--primary); transition: width .12s linear; }
+.ap-remain-label { font-variant-numeric: tabular-nums; }
+.ap-ribbon-wrap { position: relative; margin: 2px -4px 0; }
+.ap-ribbon { position: relative; display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 6px; scrollbar-width: none; scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+.ap-ribbon::-webkit-scrollbar { display: none; }
+.ap-chip { flex: 0 0 auto; min-width: 68px; max-width: 100%; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 6px 8px; border: 1.5px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); font-family: var(--font-chord); font-weight: 700; cursor: pointer; transition: border-color .15s, background .15s, transform .12s; }
+.ap-chip:active { transform: scale(.96); }
+.ap-chip-sym { font-size: 19px; line-height: 1.05; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.ap-chip-meta { font-family: var(--font-body); font-size: 10px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ap-chip.nc .ap-chip-sym { color: var(--muted); }
+.ap-chip.fixed { border-style: dashed; }
+.ap-chip.selected, .ap-chip.active { border-color: var(--primary); }
+.ap-chip.active { background: var(--surface); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent); }
+.ap-chip.selected:not(.active) { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary) 40%, transparent); }
+.ap-ribbon-hint { margin-top: -2px; }
+
+.ap-detail { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.apd-head { display: flex; flex-direction: column; gap: 8px; }
+.apd-title { min-width: 0; }
+.apd-kicker { font-weight: 700; letter-spacing: .02em; display: block; margin-bottom: 2px; }
+.apd-sym-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.apd-sym { font-family: var(--font-chord); font-size: clamp(32px, 9vw, 44px); font-weight: 800; line-height: 1; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.apd-func { margin-top: 2px; }
+.apd-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ap-fn.fn-T { background: var(--success-container); color: var(--on-success-container); }
+.ap-fn.fn-S { background: var(--primary-container); color: var(--on-primary-container); }
+.ap-fn.fn-D { background: var(--warn-container); color: var(--on-warn-container); }
+.ap-fn.fn-x { background: var(--surface-2); color: var(--muted); }
+.ap-fixed { background: var(--warn-container); color: var(--on-warn-container); }
+.apd-notes { display: flex; flex-wrap: wrap; gap: 7px; }
+.apd-grid { gap: 12px; }
+.apd-card { padding: 12px; min-width: 0; }
+.apd-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.apd-card-head h3 { margin: 0; font-size: 14px; }
+.apd-octnote { margin: 0 0 6px; }
+.apd-guitar-view { margin: 4px auto; max-width: 230px; }
+.apd-tip { margin-top: 2px; }
+
+.ap-fix-modal { max-width: 560px; }
+.ap-fix-body { display: flex; flex-direction: column; gap: 8px; }
+.ap-fix-body h3 { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.ap-fix-preview { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface-2); font-family: var(--font-chord); font-weight: 800; font-size: 36px; line-height: 1; }
+.ap-fix-preview small { font-family: var(--font-body); font-size: 11.5px; font-weight: 600; }
+.ap-fix-grid { display: grid; gap: 6px; }
+.ap-fix-roots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.ap-fix-quals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ap-fix-btn { min-height: 44px; padding: 6px 4px; border-radius: 11px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text); font-weight: 800; font-size: 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-fix-btn:active { transform: scale(.97); }
+.ap-fix-btn.active { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.ap-fix-nc { grid-column: 1 / -1; }
+.ap-fix-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+.ap-yt { padding: 0; overflow: hidden; }
+.ap-yt > summary { list-style: none; cursor: pointer; padding: 13px 16px; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: space-between; }
+.ap-yt > summary::-webkit-details-marker { display: none; }
+.ap-yt > summary::after { content: '＋'; color: var(--muted); font-weight: 700; }
+.ap-yt[open] > summary::after { content: '−'; }
+.ap-yt-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.ap-yt-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ap-yt-row input { flex: 1 1 220px; font-size: 14px; }
+.ap-yt-status.success { color: var(--success); font-weight: 700; }
+.ap-yt-status.error { color: var(--danger); font-weight: 700; }
+.ap-yt-status.info { color: var(--muted); }
+#apYtPlayerWrap { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #000; }
+#apYtPlayerWrap iframe, #apYtPlayer { width: 100% !important; height: 100% !important; border: 0; display: block; }
+.ap-yt-sync { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (min-width: 640px) {
+  .ap-top { padding: 16px 18px; }
+  .ap-transport-side { margin-left: auto; }
+  .ap-current-chord { font-size: 92px; }
+  .apd-head { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .apd-title { flex: 1 1 auto; }
+  .apd-actions { justify-content: flex-end; max-width: 380px; }
+  .ap-detail { padding: 18px; }
+  .ap-fix-roots { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .ap-fix-quals { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .adc-actions { flex-wrap: nowrap; }
+  .adc-demo { min-height: 48px; }
+}
+@media (max-width: 420px) {
+  .ap-now { grid-template-columns: minmax(46px, .8fr) minmax(0, 2.6fr) minmax(46px, .8fr); }
+  .ap-nb-sym { font-size: 16px; }
+  .ap-neighbor { padding: 6px 0; }
+  .ap-local-note { margin-left: 0; flex-basis: 100%; }
+}
+@media (max-width: 360px) {
+  .ap-current-chord { font-size: 50px; }
+  .ap-fix-roots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* =========================================================================
+   コード帳 (comprehensive chord dictionary) — builder, long chord names, bass dot
+   ========================================================================= */
+.dict-builder {
+  display: flex; flex-direction: column; gap: 9px; padding: 14px 14px 12px;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 25%, var(--border));
+}
+.dict-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap; }
+.dict-head > div:first-child { min-width: 0; flex: 1 1 200px; }
+.dict-head h3 { font-size: 16px; margin-bottom: 2px; }
+.dict-mode-seg { flex: 0 0 auto; }
+.dict-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dict-row .filter-label { flex: 0 0 auto; width: auto; }
+.dict-chip-row {
+  display: flex; gap: 8px; flex: 1 1 auto; overflow-x: auto; padding: 2px 1px; min-width: 0;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
+}
+.dict-chip-row::-webkit-scrollbar { display: none; }
+.dict-chip-row .chip { flex: 0 0 auto; white-space: nowrap; scroll-snap-align: start; }
+.dict-preview { border-radius: 14px; background: var(--surface-2); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dict-prev-hint { margin: 0; line-height: 1.55; }
+.dict-prev-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dict-prev-sym { font-family: var(--font-chord); font-weight: 800; font-size: clamp(30px, 9vw, 42px); line-height: 1; overflow-wrap: anywhere; }
+.dict-prev-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.dict-prev-notes { display: flex; flex-wrap: wrap; gap: 6px; }
+.dict-prev-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dict-prev-actions .btn { flex: 1 1 130px; }
+
+/* Long chord symbols (DbM7(9), Abadd9/C, DbM7(9)/Ab ...) wrap cleanly instead of clipping */
+.chord-card .cc-sym.long { font-size: 17px; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; word-break: break-word; line-height: 1.05; }
+.chord-card .cc-sym.xlong { font-size: 14.5px; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; word-break: break-word; line-height: 1.05; }
+.chord-card.has-long-sym .cc-top { align-items: flex-start; }
+.cc-bass {
+  width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; background: var(--ct-color, var(--accent));
+  box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 2.5px color-mix(in srgb, var(--ct-color, var(--accent)) 45%, transparent);
+}
+.lib-more { margin-top: 4px; }
+.note-chip.bass-chip .role-dot.bass { background: var(--ct-color, var(--muted)); box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 2.5px color-mix(in srgb, var(--ct-color, var(--muted)) 40%, transparent); }
+
+@media (min-width: 640px) {
+  .dict-preview { flex-direction: row; align-items: center; justify-content: space-between; }
+  .dict-prev-main { flex: 1 1 auto; }
+  .dict-prev-actions { flex: 0 0 auto; flex-direction: column; }
+  .dict-prev-actions .btn { flex: 0 0 auto; min-width: 190px; }
+}

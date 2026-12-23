@@ -83,14 +83,15 @@
         <div class="card search-card">
           <div class="search-row">
             <svg class="glyph search-ic" aria-hidden="true"><use href="#ic-search"></use></svg>
-            <input id="libSearch" type="search" placeholder="コード名・タイプで検索（例: Cmaj7, m7, メジャー）" autocomplete="off" enterkeyhint="search" aria-label="コード検索">
+            <input id="libSearch" type="search" placeholder="コード名で検索（例: DbM7(9), Abadd9/C, Bbm7(9)）" autocomplete="off" enterkeyhint="search" aria-label="コード検索">
             <button id="libSearchClear" class="icon-btn" aria-label="検索をクリア" data-act="lib-search-clear"><svg class="glyph" aria-hidden="true"><use href="#ic-x"></use></svg></button>
           </div>
           <div class="filter-row"><span class="filter-label">ルート</span><div class="chip-scroll" id="libRootChips"></div></div>
           <div class="filter-row"><span class="filter-label">タイプ</span><div class="chip-scroll" id="libCatChips"></div></div>
           <div class="filter-row"><span class="filter-label">難易度</span><div class="chip-scroll" id="libDiffChips"></div></div>
         </div>
-        <div class="sec-head"><h2>コード一覧</h2><span id="libCount" class="muted small"></span></div>
+        <div class="card dict-builder" id="dictBuilder"></div>
+        <div class="sec-head"><h2>コード帳</h2><span id="libCount" class="muted small"></span></div>
         <div id="libGrid" class="chord-grid"></div>
         <div id="libEmpty" class="empty hidden">
           <p class="empty-title">該当するコードがありません</p>
@@ -101,6 +102,22 @@
 
       <!-- ================= SONGS / PROGRESSIONS ================= -->
       <section id="screen-songs" class="screen hidden" data-screen="songs" aria-label="楽曲・コード進行">
+        <div class="audio-drop-card card" id="audioDropCard">
+          <div class="adc-head">
+            <div class="adc-badge" aria-hidden="true">🎵</div>
+            <div class="adc-head-text">
+              <h2 class="adc-title">音源から自動解析</h2>
+              <p class="small muted">MP3 / WAV / M4A を選ぶだけ。コードを自動で判定して、音源に合わせて ChordTube 風に流れます。</p>
+            </div>
+          </div>
+          <div class="adc-actions">
+            <label class="btn primary lg adc-pick" for="apFileInput"><svg class="glyph" aria-hidden="true"><use href="#ic-upload"></use></svg>音源ファイルを選ぶ（MP3 / WAV / M4A）</label>
+            <input id="apFileInput" class="adc-file-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg" aria-label="音源ファイルを選択">
+            <button type="button" class="btn tonal adc-demo" data-act="ap-demo">▶ デモ音源で試す</button>
+          </div>
+          <p class="adc-drop-hint tiny muted" id="apDropHint">ここに音源ファイルをドラッグ＆ドロップしてもOK</p>
+          <p class="adc-privacy tiny"><svg class="glyph" aria-hidden="true"><use href="#ic-info"></use></svg>解析はすべてこの端末の中で行います（外部サーバー送信ゼロ）。</p>
+        </div>
         <div class="seg-tabs" id="songsTabs" role="tablist" aria-label="楽曲・進行メニュー">
           <button data-act="songs-tab" data-tab="progressions" role="tab">定番進行</button>
           <button data-act="songs-tab" data-tab="songs" role="tab">楽曲</button>
@@ -116,6 +133,11 @@
         <div id="panel-songdb" class="songs-panel hidden"></div>
         <div id="panel-chordtube" class="songs-panel hidden"></div>
         <div id="panel-ai" class="songs-panel hidden"></div>
+      </section>
+
+      <!-- ================= AUDIO-TO-CHORD PLAYER ================= -->
+      <section id="screen-audio" class="screen hidden" data-screen="audio" aria-label="音源コードプレイヤー">
+        <div id="audioContent"></div>
       </section>
 
       <!-- ================= PRACTICE ================= -->
