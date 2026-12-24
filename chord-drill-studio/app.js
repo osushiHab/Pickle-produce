@@ -35,8 +35,7 @@
     mode: (m) => 'cds:mode:' + m,
     stat: (k) => 'cds:stat:' + k,
     songdbPrefix: 'cds:songdb:song:',
-    songdbFavPrefix: 'cds:songdb:fav:',
-    audioFixes: (id) => 'cds:audio:fixes:' + id
+    songdbFavPrefix: 'cds:songdb:fav:'
   };
   const DEFAULT_SETTINGS = {
     theme: 'system', instrument: 'piano', volume: 0.82, playStyle: 'chord',
@@ -44,7 +43,7 @@
     chordTubeColors: true, silentModePlayback: false, keyboardHands: 'right'
   };
   const ENGINE_LABELS = { webaudio: 'Web Audio', mp3: 'MP3フォールバック' };
-  const SOUND_ACTIONS = { 'pr-play': 1, 'detail-play': 1, 'detail-arp': 1, 'test-audio': 1, 'play-prog': 1, 'play-song': 1, 'ai-next-play': 1, 'ap-play-pause': 1, 'ap-try-chord': 1, 'dict-play': 1 };
+  const SOUND_ACTIONS = { 'pr-play': 1, 'detail-play': 1, 'detail-arp': 1, 'test-audio': 1, 'play-prog': 1, 'play-song': 1, 'ai-next-play': 1, 'dict-play': 1, 'dict-rev-play': 1 };
   const DEFAULT_MODE_CFG = {
     practice: {
       timeLimit: 'none', customSec: null, count: 10, source: 'random', answerStyle: 'self',
@@ -61,9 +60,9 @@
     }
   };
   const MODE_META = [
-    { id: 'practice', label: '実践', desc: '演奏で体に覚える' },
-    { id: 'theory', label: '座学', desc: '理論で理解する' },
-    { id: 'mix', label: 'ミックス', desc: '確認→構成音→理論→演奏' }
+    { id: 'practice', label: '実践', desc: '演奏で体得' },
+    { id: 'theory', label: '座学', desc: '理論で理解' },
+    { id: 'mix', label: 'ミックス', desc: '4段階で反復' }
   ];
   const INST_LABELS = { piano: 'ピアノ', synth: 'シンセサイザー', eguitar: 'エレキギター', aguitar: 'アコースティックギター' };
   const TIME_OPTIONS = [
@@ -80,10 +79,9 @@
     songs: ['楽曲・進行', '定番進行・楽曲・ChordTube連携'],
     practice: ['練習', 'コードを見て、指が動くまで反復'],
     analysis: ['分析', '習得状況と回答速度を振り返る'],
-    settings: ['設定', '音源・表示・データを管理'],
-    audio: ['音源コードプレイヤー', '音源に合わせてコードを追いかける']
+    settings: ['設定', '音源・表示・データを管理']
   };
-  const ANALYSIS_POOL_ROMANS = ['I', 'Imaj7', 'ii', 'ii7', 'iii', 'iii7', 'IV', 'IVmaj7', 'V', 'V7', 'vi', 'vi7', 'vii°', 'viiø7', 'V7/V', 'V7/ii', 'V7/vi', 'V7/iii', 'V7/IV', '借用和音（iv）', '借用和音（♭VII）', '借用和音（♭VI）', '借用和音（♭III）', 'スケール外'];
+  const ANALYSIS_POOL_ROMANS = ['I', 'IM7', 'M7(9)', 'ii', 'ii7', 'ii7(9)', 'iii', 'iii7', 'IV', 'IVM7', 'V', 'V7', 'V7(9)', 'vi', 'vi7', 'vii°', 'vii7(b5)', 'V7/V', 'V7/ii', 'V7/vi', 'V7/iii', 'V7/IV', '借用和音（iv）', '借用和音（♭VII）', '借用和音（♭VI）', '借用和音（♭III）', 'スケール外'];
 
   /* ------------------------------------------------------------- utilities */
   function escapeHtml(s) {
@@ -93,11 +91,19 @@
   }
   function escapeAttr(s) { return escapeHtml(s).replace(/\n/g, ' '); }
 
+  /* ChordTube notation: every visible chord symbol is normalized to the
+     ChordTube spelling (M7, M7(9), m7(9), 7(9), 6(9), m7(b5), 7(b9) ...).
+     Internal canonical keys and user-entered raw text stay untouched. */
+  function ctName(symbol) {
+    var raw = symbol == null ? '' : String(symbol);
+    if (!raw) return raw;
+    try { return T.chordTubeName(raw); } catch (e) { return raw; }
+  }
   /* ChordTube-style root / bass colors (measured palette in Theory.CHORDTUBE_COLORS).
      Suffix and slash stay neutral; root and slash-bass letters get their pc color.
      Toggle: settings.chordTubeColors (default ON, OFF = single color). */
   function renderColoredChord(symbol) {
-    var raw = symbol == null ? '' : String(symbol);
+    var raw = ctName(symbol);
     if (!state.settings.chordTubeColors) return escapeHtml(raw);
     var segs = T.chordColorSegments(raw);
     var html = '';
@@ -553,8 +559,9 @@
     history: [],
     stats: {},
     recent: [],
-    libFilters: { q: '', root: null, cat: 'all', diff: 'all', bass: null, qual: null, rootMode: 'flat', limit: 120 },
+    libFilters: { q: '', root: null, cat: 'all', diff: 'all', bass: null, qual: null, rootMode: 'flat', limit: 120, dictTab: 'reverse', revSel: {}, buildPick: 'root' },
     songsTab: 'progressions',
+    songStage: null,
     ctEditingId: null,
     songdb: { localSongs: {}, favs: {}, queryTitle: '', queryArtist: '', filter: 'all', selectedId: null, midiPreview: null, jsonImport: null },
     ctJsonLast: null, ctJsonImport: null, ctJsonData: null,
@@ -1226,12 +1233,10 @@
     $('#screenSubtitle').textContent = meta[1];
     if (tab !== 'songs' && state.guide.songs && state.guide.songs.isPlaying()) state.guide.songs.pause();
     if (tab !== 'practice' && state.guide.practice && state.guide.practice.isPlaying()) state.guide.practice.pause();
-    if (tab !== 'audio' && apState.playing) apPause();
     updateEngineUI();
     if (tab === 'home') renderHome();
     else if (tab === 'library') renderLibrary();
     else if (tab === 'songs') renderSongs();
-    else if (tab === 'audio') renderAudioScreen();
     else if (tab === 'practice') renderPracticeScreen();
     else if (tab === 'analysis') renderAnalysis();
     else if (tab === 'settings') renderSettings();
@@ -1291,11 +1296,6 @@
       '<div class="quick-chips"><button class="btn tonal sm" data-act="quick-weak">苦手を集中</button><button class="btn tonal sm" data-act="quick-change">コードチェンジ</button></div></div></div>' +
       '</section>';
 
-    html += '<button type="button" class="home-audio-cta card" data-act="go-audio-drop">' +
-      '<span class="hac-ic" aria-hidden="true">🎵</span>' +
-      '<span class="hac-text"><strong>音源から自動コード解析</strong><small>MP3 / WAV / M4A を選ぶだけ — コードを判定して音源と一緒に流れます</small></span>' +
-      svgIcon('chevron-right') + '</button>';
-
     html += '<section class="section"><div class="sec-head"><h2>苦手コード</h2><button class="btn ghost sm" data-act="go-library-weak">コードを探す</button></div>';
     if (!weak.length) html += '<div class="empty card"><p class="muted small">まだ苦手コードはありません。練習を始めると、正答率や回答速度から苦手なコードを自動で表示します。コード詳細から手動で「苦手」登録もできます。</p></div>';
     else {
@@ -1338,7 +1338,7 @@
       var type = key.slice(0, idx), id = key.slice(idx + 1);
       if (type === 'chord') {
         var c = D.CHORD_BY_ID[id];
-        out.push({ type: 'chord', id: id, label: c ? c.symbol : id, act: 'open-chord', attr: 'chord' });
+        out.push({ type: 'chord', id: id, label: c ? ctName(c.symbol) : id, act: 'open-chord', attr: 'chord' });
       } else if (type === 'prog') {
         var p = findProgression(id);
         if (p) out.push({ type: 'prog', id: id, label: p.name, act: 'practice-prog', attr: 'id' });
@@ -1370,25 +1370,27 @@
     { id: '6_9', label: '6(9)', suffix: '6(9)', cat: 'extension', diff: 3, aliases: '6/9 69 sixnine' },
     { id: 'm6_9', label: 'm6(9)', suffix: 'm6(9)', cat: 'extension', diff: 3, aliases: 'm6/9' },
     { id: '7', label: '7th', suffix: '7', cat: 'seventh', diff: 1, aliases: 'dom7' },
-    { id: 'M7', label: 'M7 (maj7)', suffix: 'M7', cat: 'seventh', diff: 1, aliases: 'maj7 Δ7' },
+    { id: 'M7', label: 'M7', suffix: 'M7', cat: 'seventh', diff: 1, aliases: 'maj7 Δ7 M7' },
     { id: 'm7', label: 'm7', suffix: 'm7', cat: 'seventh', diff: 1, aliases: 'min7' },
     { id: 'mM7', label: 'mM7', suffix: 'mM7', cat: 'seventh', diff: 3, aliases: 'mmaj7 m(maj7)' },
     { id: 'dim', label: 'dim', suffix: 'dim', cat: 'other', diff: 2, aliases: '°' },
     { id: 'dim7', label: 'dim7', suffix: 'dim7', cat: 'seventh', diff: 3, aliases: '°7' },
     { id: 'm7b5', label: 'm7(b5)', suffix: 'm7(b5)', cat: 'seventh', diff: 2, aliases: 'm7-5 m7b5 ø7 ø half-diminished' },
     { id: 'aug', label: 'aug', suffix: 'aug', cat: 'other', diff: 2, aliases: '+' },
-    { id: '7s5', label: '7(#5) / aug7', suffix: '7(#5)', cat: 'seventh', diff: 3, aliases: 'aug7 7#5 +7' },
+    { id: '7s5', label: '7(#5)', suffix: '7(#5)', cat: 'seventh', diff: 3, aliases: 'aug7 7#5 +7 7(#5)' },
     { id: '7b5', label: '7(b5)', suffix: '7(b5)', cat: 'seventh', diff: 3, aliases: '7-5' },
     { id: 'sus2', label: 'sus2', suffix: 'sus2', cat: 'other', diff: 2, aliases: '' },
     { id: 'sus4', label: 'sus4', suffix: 'sus4', cat: 'other', diff: 2, aliases: 'sus' },
     { id: '7sus4', label: '7sus4', suffix: '7sus4', cat: 'seventh', diff: 3, aliases: '7sus' },
+    { id: 'sus4_9', label: 'sus4(9)', suffix: 'sus4(9)', cat: 'ninth', diff: 3, aliases: 'sus4add9 sus4(9) sus49' },
+    { id: '7sus4_9', label: '7sus4(9)', suffix: '7sus4(9)', cat: 'ninth', diff: 3, aliases: '7sus4add9 7sus4(9) 7sus49' },
     { id: 'add9', label: 'add9', suffix: 'add9', cat: 'extension', diff: 2, aliases: 'add2' },
     { id: 'madd9', label: 'madd9', suffix: 'madd9', cat: 'extension', diff: 3, aliases: 'm(add9)' },
     { id: 'add11', label: 'add11', suffix: 'add11', cat: 'extension', diff: 3, aliases: 'add4' },
     { id: 'add13', label: 'add13', suffix: 'add13', cat: 'extension', diff: 3, aliases: 'add6' },
-    { id: 'M7_9', label: 'M7(9) (maj9)', suffix: 'M7(9)', cat: 'ninth', diff: 3, aliases: 'maj9 M9 Δ9' },
-    { id: 'm7_9', label: 'm7(9) (m9)', suffix: 'm7(9)', cat: 'ninth', diff: 3, aliases: 'm9 min9' },
-    { id: '7_9', label: '7(9) (9)', suffix: '7(9)', cat: 'ninth', diff: 3, aliases: '9 dom9' },
+    { id: 'M7_9', label: 'M7(9)', suffix: 'M7(9)', cat: 'ninth', diff: 3, aliases: 'maj9 M9 Δ9 M7(9)' },
+    { id: 'm7_9', label: 'm7(9)', suffix: 'm7(9)', cat: 'ninth', diff: 3, aliases: 'm9 min9 m7(9)' },
+    { id: '7_9', label: '7(9)', suffix: '7(9)', cat: 'ninth', diff: 3, aliases: '9 dom9 7(9)' },
     { id: '11', label: '11', suffix: '11', cat: 'ninth', diff: 3, aliases: 'dom11' },
     { id: '13', label: '13', suffix: '13', cat: 'ninth', diff: 3, aliases: 'dom13' },
     { id: 'm11', label: 'm11', suffix: 'm11', cat: 'ninth', diff: 3, aliases: 'min11' },
@@ -1402,7 +1404,7 @@
     { id: '7_s9', label: '7(#9)', suffix: '7(#9)', cat: 'alt', diff: 3, aliases: '7#9' },
     { id: '7_s11', label: '7(#11)', suffix: '7(#11)', cat: 'alt', diff: 3, aliases: '7#11' },
     { id: '7_b13', label: '7(b13)', suffix: '7(b13)', cat: 'alt', diff: 3, aliases: '7b13' },
-    { id: '7_alt', label: '7alt (オルタード)', suffix: '7alt', cat: 'alt', diff: 3, aliases: 'alt altered' },
+    { id: '7_alt', label: '7alt', suffix: '7alt', cat: 'alt', diff: 3, aliases: 'alt altered' },
     { id: '7_b9_s9', label: '7(b9,#9)', suffix: '7(b9,#9)', cat: 'alt', diff: 3, aliases: '7b9#9' },
     { id: '13_b9', label: '13(b9)', suffix: '13(b9)', cat: 'alt', diff: 3, aliases: '13b9' },
     { id: '7_b9_b13', label: '7(b9,b13)', suffix: '7(b9,b13)', cat: 'alt', diff: 3, aliases: '7b9b13' }
@@ -1566,14 +1568,15 @@
     var weak = isWeak(c.id);
     var dots = '';
     for (var i = 0; i < 3; i++) dots += '<i class="' + (i < c.difficulty ? 'on' : '') + '"></i>';
-    var symLen = String(c.symbol || '').length;
+    var dsym = ctName(c.symbol || c.canonical);
+    var symLen = String(dsym || '').length;
     var longCls = symLen >= 9 ? ' xlong' : (symLen >= 7 ? ' long' : '');
     var bassDot = '';
     if (c.bass && c.bassPc != null) {
       bassDot = '<span class="cc-bass" style="--ct-color:var(--ct-pc-' + c.bassPc + ')" title="ベース音 ' + escapeAttr(c.bass) + '" aria-label="ベース音 ' + escapeAttr(c.bass) + '"></span>';
     }
-    return '<div class="chord-card' + (fav ? ' fav' : '') + (symLen >= 7 ? ' has-long-sym' : '') + '" role="button" tabindex="0" data-act="open-chord" data-chord="' + escapeAttr(c.canonical) + '" data-symbol="' + escapeAttr(c.symbol) + '" aria-label="' + escapeAttr(c.symbol + ' ' + c.typeLabel + ' ' + DIFF_LABEL(c.difficulty)) + '">' +
-      '<div class="cc-top"><span class="cc-sym' + longCls + '">' + renderColoredChord(c.symbol) + '</span>' +
+    return '<div class="chord-card' + (fav ? ' fav' : '') + (symLen >= 7 ? ' has-long-sym' : '') + '" role="button" tabindex="0" data-act="open-chord" data-chord="' + escapeAttr(c.canonical) + '" data-symbol="' + escapeAttr(dsym) + '" aria-label="' + escapeAttr(dsym + ' ' + c.typeLabel + ' ' + DIFF_LABEL(c.difficulty)) + '">' +
+      '<div class="cc-top"><span class="cc-sym' + longCls + '">' + renderColoredChord(dsym) + '</span>' +
       '<button class="cc-flag' + (fav ? ' on' : '') + '" data-act="toggle-fav-chord" data-chord="' + escapeAttr(c.canonical) + '" aria-label="お気に入り" aria-pressed="' + (fav ? 'true' : 'false') + '">' + svgIcon('star') + '</button></div>' +
       '<span class="cc-type">' + escapeHtml(c.typeLabel) + '</span>' +
       '<div class="cc-foot"><span class="diff-dots" aria-label="' + DIFF_LABEL(c.difficulty) + '">' + dots + '</span>' + bassDot +
@@ -1597,13 +1600,172 @@
     }).join('');
     renderDictBuilder();
   }
+  /* ---------------- keyboard-first chord builder (ChordTube notation) ----------------
+     Two modes:
+       - reverse (構成音から逆引き): tap notes on a 2-octave keyboard → matching
+         chords are listed in real time with ChordTube spelling; the lowest tapped
+         key is treated as the bass (inversions / on-chords shown as /X).
+       - build (コード組み立て): tap the keyboard to pick the root or the bass
+         (/X) + one-tap ChordTube quality buttons grouped so the (9) family is
+         always visible without horizontal scrolling. */
+  const DICT_QUAL_GROUPS = [
+    // (9) family first so M7(9) / m7(9) / 7(9) / 6(9) / add9 are immediately visible and one tap away.
+    { key: 'ninth', label: '(9)・テンション', ids: ['M7_9', 'm7_9', '7_9', '6_9', 'm6_9', 'add9', 'madd9', 'mM7_9', 'sus4_9', '7sus4_9', 'add11', 'add13', '11', '13', 'm11', 'm13', 'm7_11', 'm7_13', 'M7_13', 'M7_s11'] },
+    { key: 'basic', label: '基本', ids: ['maj', 'm', '5', '6', 'm6', 'sus2', 'sus4'] },
+    { key: 'seventh', label: '7th・6th', ids: ['7', 'M7', 'm7', 'mM7', 'dim', 'dim7', 'm7b5', 'aug', '7s5', '7b5', '7sus4'] },
+    { key: 'alt', label: 'オルタード', ids: ['7_b9', '7_s9', '7_s11', '7_b13', '7_alt', '7_b9_s9', '13_b9', '7_b9_b13'] }
+  ];
+  const PKB_BASE_OCT = 3; // C3..B4 (2 octaves)
+  const PKB_OCTAVES = 2;
+  const PKB_WHITES = [0, 2, 4, 5, 7, 9, 11];
+  const PKB_BLACKS = [{ pc: 1, after: 0 }, { pc: 3, after: 1 }, { pc: 6, after: 3 }, { pc: 8, after: 4 }, { pc: 10, after: 5 }];
+  var lastDictKeyTapAt = 0;
+
+  function dictBuilderKeyboardHTML(opts) {
+    opts = opts || {};
+    var f = state.libFilters;
+    var mode = f.rootMode === 'sharp' ? 'sharp' : 'flat';
+    var roots = dictRoots(mode);
+    var sel = opts.sel || {};
+    var rootPc = opts.rootPc != null ? opts.rootPc : null;
+    var bassPc = opts.bassPc != null ? opts.bassPc : null;
+    var totalWhite = PKB_OCTAVES * 7;
+    var wPct = 100 / totalWhite;
+    var html = '<div class="piano dict-pkb" data-pkb role="group" aria-label="構成音を選ぶ鍵盤（C' + PKB_BASE_OCT + '〜B' + (PKB_BASE_OCT + 1) + '）">';
+    for (var o = 0; o < PKB_OCTAVES; o++) {
+      var oct = PKB_BASE_OCT + o;
+      for (var wi = 0; wi < 7; wi++) {
+        var pc = PKB_WHITES[wi];
+        var midi = (oct + 1) * 12 + pc;
+        var on = !!sel[pc];
+        var isRoot = rootPc != null && pc === rootPc;
+        var isBass = bassPc != null && pc === bassPc;
+        var lit = on || isRoot || isBass;
+        var cls = 'pk-key white pkb-key' + (lit ? ' pkb-sel role-root' : '') + (isRoot ? ' pkb-root' : '') + (isBass ? ' pkb-bass' : '');
+        var style = lit ? ' style="--role-color:var(--ct-pc-' + pc + ')"' : '';
+        var badge = isRoot && isBass ? 'R/B' : (isRoot ? 'R' : (isBass ? 'B' : ''));
+        html += '<button type="button" class="' + cls + '" data-bkey="1" data-pc="' + pc + '" data-midi="' + midi + '"' + style + ' aria-pressed="' + (on || isRoot || isBass ? 'true' : 'false') + '" aria-label="' + escapeAttr(roots[pc] + oct) + '">' +
+          (badge ? '<span class="pk-role pkb-badge" aria-hidden="true">' + badge + '</span>' : '') +
+          '<span class="pk-note">' + escapeHtml(roots[pc]) + '</span></button>';
+      }
+    }
+    for (var o2 = 0; o2 < PKB_OCTAVES; o2++) {
+      var oct2 = PKB_BASE_OCT + o2;
+      for (var bi = 0; bi < PKB_BLACKS.length; bi++) {
+        var b = PKB_BLACKS[bi];
+        var pc2 = b.pc;
+        var midi2 = (oct2 + 1) * 12 + pc2;
+        var on2 = !!sel[pc2];
+        var isRoot2 = rootPc != null && pc2 === rootPc;
+        var isBass2 = bassPc != null && pc2 === bassPc;
+        var lit2 = on2 || isRoot2 || isBass2;
+        var cls2 = 'pk-key black pkb-key' + (lit2 ? ' pkb-sel role-root' : '') + (isRoot2 ? ' pkb-root' : '') + (isBass2 ? ' pkb-bass' : '');
+        var boundary = (o2 * 7 + b.after + 1) * wPct;
+        var width = wPct * 0.66;
+        var left = boundary - width / 2;
+        var style2 = 'left:' + left.toFixed(3) + '%;width:' + width.toFixed(3) + '%' + (lit2 ? ';--role-color:var(--ct-pc-' + pc2 + ')' : '');
+        var badge2 = isRoot2 && isBass2 ? 'R/B' : (isRoot2 ? 'R' : (isBass2 ? 'B' : ''));
+        html += '<button type="button" class="' + cls2 + '" data-bkey="1" data-pc="' + pc2 + '" data-midi="' + midi2 + '" style="' + style2 + '" aria-pressed="' + (on2 || isRoot2 || isBass2 ? 'true' : 'false') + '" aria-label="' + escapeAttr(roots[pc2] + oct2) + '">' +
+          (badge2 ? '<span class="pk-role pkb-badge" aria-hidden="true">' + badge2 + '</span>' : '') +
+          '<span class="pk-note">' + escapeHtml(roots[pc2]) + '</span></button>';
+      }
+    }
+    html += '</div>';
+    var marks = '<div class="pk-octmarks" aria-hidden="true">';
+    for (var om = 0; om < PKB_OCTAVES; om++) {
+      var cCenter = (om * 7 + 0.5) * wPct;
+      marks += '<span class="pk-octmark" style="left:' + cCenter.toFixed(3) + '%">C' + (PKB_BASE_OCT + om) + '</span>';
+    }
+    marks += '<span class="pk-octmark pkb-oct-end" style="left:100%">C' + (PKB_BASE_OCT + PKB_OCTAVES) + '</span></div>';
+    return '<div class="piano-wrap dict-pkb-wrap">' + html + marks + '</div>';
+  }
+
+  function dictReverseState() {
+    var f = state.libFilters;
+    var mode = f.rootMode === 'sharp' ? 'sharp' : 'flat';
+    var roots = dictRoots(mode);
+    var sel = f.revSel || {};
+    var pcs = Object.keys(sel).map(Number).sort(function (a, b) { return a - b; });
+    var out = { mode: mode, roots: roots, pcs: pcs, bassPc: null, results: [], near: [] };
+    if (!pcs.length) return out;
+    var bassPc = pcs[0];
+    var low = Infinity;
+    for (var i = 0; i < pcs.length; i++) {
+      var m = Number(sel[pcs[i]]);
+      if (m < low) { low = m; bassPc = pcs[i]; }
+    }
+    out.bassPc = bassPc;
+    var selSet = {};
+    pcs.forEach(function (pc) { selSet[pc] = 1; });
+    var catalog = dictGetCatalog(mode).entries;
+    var exact = [], near = [], seen = {};
+    for (var ci = 0; ci < catalog.length; ci++) {
+      var e = catalog[ci];
+      var p = e.dictParsed;
+      if (!p || !p.supported || p.isNoChord) continue;
+      var tset = {};
+      p.intervals.forEach(function (iv) { tset[(p.rootPc + iv) % 12] = 1; });
+      var keys = Object.keys(tset).map(Number);
+      var allIn = keys.every(function (k) { return !!selSet[k]; });
+      var sym;
+      if (allIn && keys.length === pcs.length) {
+        sym = e.symbol;
+        if (bassPc !== p.rootPc) sym += '/' + roots[bassPc];
+        var pp;
+        try { pp = T.parseChord(sym); } catch (err) { continue; }
+        if (!pp || !pp.supported) continue;
+        if (seen[sym]) continue;
+        seen[sym] = 1;
+        exact.push({ sym: sym, label: e.typeLabel || pp.label, notes: pp.notes, canonical: pp.canonical, rootPos: bassPc === p.rootPc, tones: keys.length });
+      } else if (!allIn && keys.length === pcs.length + 1) {
+        // near matches: selected notes all fit inside one larger chord
+        var fits = pcs.every(function (pc) { return !!tset[pc]; });
+        if (!fits) continue;
+        sym = e.symbol;
+        if (bassPc !== p.rootPc) sym += '/' + roots[bassPc];
+        if (seen[sym]) continue;
+        try { if (!T.parseChord(sym).supported) continue; } catch (err2) { continue; }
+        seen[sym] = 1;
+        near.push({ sym: sym, label: e.typeLabel, notes: T.parseChord(sym).notes, canonical: T.parseChord(sym).canonical, rootPos: bassPc === p.rootPc, tones: keys.length });
+      }
+    }
+    exact.sort(function (a, b) { return (b.rootPos ? 1 : 0) - (a.rootPos ? 1 : 0) || a.sym.length - b.sym.length || a.sym.localeCompare(b.sym); });
+    near.sort(function (a, b) { return (b.rootPos ? 1 : 0) - (a.rootPos ? 1 : 0) || a.sym.localeCompare(b.sym); });
+    out.results = exact.slice(0, 24);
+    out.near = near.slice(0, 12);
+    return out;
+  }
+
+  function dictRevResultHTML(rs) {
+    var f = state.libFilters;
+    if (!rs.pcs.length) {
+      return '<div class="dict-rev-empty"><p class="small muted">鍵盤をタップして構成音を選ぶと、ここに該当コードが ChordTube 表記で表示されます。</p><p class="tiny muted">例: <strong>Db・F・Ab・C・Eb</strong> を選ぶ → <strong>DbM7(9)</strong>／<strong>C・Db・F・Ab・Eb</strong>（Cが最低音）→ <strong>DbM7(9)/C</strong></p></div>';
+    }
+    function itemHTML(r, kind) {
+      return '<button type="button" class="dict-rev-item" data-act="open-chord" data-chord="' + escapeAttr(r.sym) + '" data-symbol="' + escapeAttr(r.sym) + '">' +
+        '<span class="dict-rev-sym">' + renderColoredChord(r.sym) + '</span>' +
+        '<span class="dict-rev-meta"><span class="badge soft">' + escapeHtml(r.label || '') + '</span>' + (r.rootPos ? '' : '<span class="badge tonal">' + (kind === 'near' ? '転回・オンコード候補' : (r.sym.indexOf('/') >= 0 ? '転回・オンコード' : '')) + '</span>') +
+        '<small class="muted">' + escapeHtml((r.notes || []).join('・')) + '</small></span></button>';
+    }
+    var html = '';
+    if (rs.results.length) {
+      html += '<div class="dict-rev-head"><strong>一致するコード</strong><span class="badge tonal">' + rs.results.length + '件</span></div><div class="dict-rev-list">' + rs.results.map(function (r) { return itemHTML(r, 'exact'); }).join('') + '</div>';
+    } else if (rs.near.length) {
+      html += '<div class="dict-rev-head"><strong>近いコード（選択音を含む）</strong><span class="badge soft">' + rs.near.length + '件</span></div><div class="dict-rev-list">' + rs.near.map(function (r) { return itemHTML(r, 'near'); }).join('') + '</div>';
+    } else {
+      html += '<div class="dict-rev-empty"><p class="small">完全に一致するコードはありません。</p><p class="tiny muted">音を足すか減らして試してください（ChordTube表記で探しています）。</p></div>';
+    }
+    html += '<p class="tiny muted dict-rev-note">コードをタップすると、そのまま詳細と指番号付き鍵盤ガイドを開きます。</p>';
+    return html;
+  }
+
   function dictPreviewSymbol() {
     var f = state.libFilters;
     if (f.root == null) return '';
     var roots = dictRoots(f.rootMode);
     var q = (f.qual && dictQualById(f.qual)) || DICT_QUALITIES[0];
     var sym = roots[f.root] + q.suffix;
-    if (f.bass != null) sym += '/' + roots[f.bass];
+    if (f.bass != null && f.bass !== f.root) sym += '/' + roots[f.bass];
     return sym;
   }
   function renderDictBuilder() {
@@ -1612,60 +1774,96 @@
     var f = state.libFilters;
     var mode = f.rootMode === 'sharp' ? 'sharp' : 'flat';
     var roots = dictRoots(mode);
-    var rootHtml = '<button class="chip' + (f.root == null ? ' active' : '') + '" data-act="lib-root" data-root="all">すべて</button>';
-    for (var pc = 0; pc < 12; pc++) {
-      rootHtml += '<button class="chip' + (f.root === pc ? ' active' : '') + '" data-act="lib-root" data-root="' + pc + '">' + roots[pc] + '</button>';
-    }
-    var cat = f.cat || 'all';
-    var qlist = DICT_QUALITIES.filter(function (q) {
-      if (cat === 'all' || cat === 'slash') return true;
-      return q.cat === cat;
-    });
-    var qHtml = '<button class="chip' + (!f.qual ? ' active' : '') + '" data-act="dict-qual" data-qual="">すべて</button>';
-    qlist.forEach(function (q) {
-      qHtml += '<button class="chip' + (f.qual === q.id ? ' active' : '') + '" data-act="dict-qual" data-qual="' + escapeAttr(q.id) + '">' + escapeHtml(q.label) + '</button>';
-    });
-    var bHtml = '<button class="chip' + (f.bass == null ? ' active' : '') + '" data-act="dict-bass" data-pc="none">ベースなし</button>';
-    for (var bc = 0; bc < 12; bc++) {
-      bHtml += '<button class="chip' + (f.bass === bc ? ' active' : '') + '" data-act="dict-bass" data-pc="' + bc + '">/' + roots[bc] + '</button>';
-    }
-    var prev = '';
-    var sym = dictPreviewSymbol();
-    if (!sym) {
-      prev = '<p class="tiny muted dict-prev-hint">ルート（例: Ab）と種類・ベース音を選ぶと、ここにコードが組み上がります。検索欄に <strong>DbM7(9)</strong> や <strong>Abadd9/C</strong> と直接入力してもOK。</p>';
-    } else {
-      var p = T.parseChord(sym);
-      if (!p || !p.supported) {
-        prev = '<p class="small muted">「' + escapeHtml(sym) + '」は組み立てられませんでした。</p>';
-      } else {
-        var bassChip = (p.bass && p.bassPc != null) ? '<span class="note-chip bass-chip"><i class="role-dot bass" style="background:var(--ct-pc-' + p.bassPc + ')"></i><strong>' + escapeHtml(p.bass) + '</strong><small>ベース</small></span>' : '';
-        prev = '<div class="dict-prev-main"><div class="dict-prev-sym">' + renderColoredChord(p.display) + '</div>' +
-          '<div class="dict-prev-meta"><span class="badge tonal">' + escapeHtml(p.label) + '</span><span class="small muted">構成音 ' + escapeHtml(p.notes.join(' ・ ')) + '</span></div>' +
-          '<div class="dict-prev-notes">' + p.tones.map(function (t) {
-            return '<span class="note-chip role-' + t.group + '"><i class="role-dot role-' + t.group + '"></i><strong>' + escapeHtml(t.note) + '</strong><small>' + escapeHtml(t.role === 'root' ? 'R' : t.label) + '</small></span>';
-          }).join('') + bassChip + '</div></div>' +
-          '<div class="dict-prev-actions"><button type="button" class="btn primary sm" data-act="dict-open">詳細・鍵盤ガイドを開く</button>' +
-          '<button type="button" class="btn tonal sm" data-act="dict-play">' + svgIcon('sound') + '試聴</button></div>';
-      }
-    }
-    host.innerHTML = '<div class="dict-head"><div><h3>🎼 コード帳ビルダー</h3><p class="tiny muted">全12音 × 基本〜9th・11th・13th・オルタード・オンコード（/ベース音）まで。ルート・種類・ベース音を選ぶだけで構成音・鍵盤ガイド・試聴へ。</p></div>' +
+    var tab = f.dictTab === 'build' ? 'build' : 'reverse';
+    f.dictTab = tab;
+    var head = '<div class="dict-head"><div><h3>🎹 コードビルダー</h3><p class="tiny muted">鍵盤をタップして構成音を選ぶか、ルートを選んで ChordTube 表記のコードを組み立てます。</p></div>' +
       '<div class="seg small dict-mode-seg" role="tablist" aria-label="ルートの表記切替">' +
       '<button type="button" class="' + (mode === 'flat' ? 'active' : '') + '" data-act="dict-rootmode" data-mode="flat" role="tab" aria-selected="' + (mode === 'flat') + '">♭表記（Db）</button>' +
-      '<button type="button" class="' + (mode === 'sharp' ? 'active' : '') + '" data-act="dict-rootmode" data-mode="sharp" role="tab" aria-selected="' + (mode === 'sharp') + '">♯表記（C#）</button></div></div>' +
-      '<div class="dict-row"><span class="filter-label">ルート</span><div class="dict-chip-row" id="dictRootChips">' + rootHtml + '</div></div>' +
-      '<div class="dict-row"><span class="filter-label">種類</span><div class="dict-chip-row" id="dictQualChips">' + qHtml + '</div></div>' +
-      '<div class="dict-row"><span class="filter-label">ベース音</span><div class="dict-chip-row" id="dictBassChips">' + bHtml + '</div></div>' +
-      '<div class="dict-preview" id="dictPreview">' + prev + '</div>';
-    ['#dictRootChips', '#dictQualChips', '#dictBassChips'].forEach(function (sel) {
-      var bar = $(sel);
-      if (!bar) return;
-      var act = bar.querySelector('.chip.active');
-      if (!act) return;
-      try {
-        var ar = act.getBoundingClientRect(), br = bar.getBoundingClientRect();
-        if (ar.left < br.left || ar.right > br.right) bar.scrollLeft += (ar.left - br.left) - (br.width - ar.width) / 2;
-      } catch (e) {}
-    });
+      '<button type="button" class="' + (mode === 'sharp' ? 'active' : '') + '" data-act="dict-rootmode" data-mode="sharp" role="tab" aria-selected="' + (mode === 'sharp') + '">♯表記（C#）</button></div></div>';
+    var tabs = '<div class="seg-tabs dict-kind-seg" id="dictKindSeg" role="tablist" aria-label="コードビルダーの使い方">' +
+      '<button type="button" data-act="dict-tab" data-tab="reverse" role="tab" class="' + (tab === 'reverse' ? 'active' : '') + '" aria-selected="' + (tab === 'reverse') + '">構成音から逆引き</button>' +
+      '<button type="button" data-act="dict-tab" data-tab="build" role="tab" class="' + (tab === 'build' ? 'active' : '') + '" aria-selected="' + (tab === 'build') + '">コード組み立て</button></div>';
+    var body = '';
+    if (tab === 'reverse') {
+      var rs = dictReverseState();
+      var selMap = {};
+      rs.pcs.forEach(function (pc) { selMap[pc] = 1; });
+      var chips = rs.pcs.length ? rs.pcs.map(function (pc) {
+        var nm = roots[pc];
+        var isBass = rs.bassPc === pc;
+        return '<span class="dict-sel-chip' + (isBass ? ' is-bass' : '') + '" style="--ct-color:var(--ct-pc-' + pc + ')"><i aria-hidden="true"></i>' + escapeHtml(nm) + (isBass ? '<small>ベース</small>' : '') + '</span>';
+      }).join('') : '<span class="muted small">まだ選択されていません</span>';
+      body = '<div class="dict-pane" data-pane="reverse">' +
+        dictBuilderKeyboardHTML({ sel: selMap }) +
+        '<div class="dict-sel-row"><span class="filter-label">選択中</span><div class="dict-sel-chips" id="dictRevSel">' + chips + '</div></div>' +
+        '<p class="tiny muted dict-sel-bass" id="dictRevBass">' + (rs.bassPc != null ? '最低音をベース音として扱います: <strong>' + escapeHtml(roots[rs.bassPc]) + '</strong>（' + rs.pcs.length + '音選択）' : '鍵盤をタップして構成音を選んでください（2オクターブ・同じ音名はどちらかをタップ）') + '</p>' +
+        '<div class="dict-rev-actions"><button type="button" class="btn primary sm" data-act="dict-rev-play"' + (rs.pcs.length ? '' : ' disabled') + '>' + svgIcon('sound') + '選択音を再生</button>' +
+        '<button type="button" class="btn ghost sm" data-act="dict-rev-clear"' + (rs.pcs.length ? '' : ' disabled') + '>クリア</button></div>' +
+        '<div class="dict-rev-results" id="dictReverseResults">' + dictRevResultHTML(rs) + '</div></div>';
+    } else {
+      var qHtml = '<div class="dict-qreset"><button type="button" class="chip dict-qbtn' + (!f.qual ? ' active' : '') + '" data-act="dict-qual" data-qual="" aria-pressed="' + (!f.qual ? 'true' : 'false') + '">すべて</button></div>';
+      DICT_QUAL_GROUPS.forEach(function (g) {
+        qHtml += '<div class="dict-qgroup" data-group="' + g.key + '"><div class="dict-qgroup-head">' + escapeHtml(g.label) + '</div><div class="dict-qbtns" role="group" aria-label="' + escapeAttr(g.label) + 'の種類">';
+        g.ids.forEach(function (id) {
+          var q = dictQualById(id);
+          if (!q) return;
+          qHtml += '<button type="button" class="chip dict-qbtn' + (f.qual === q.id ? ' active' : '') + '" data-act="dict-qual" data-qual="' + escapeAttr(q.id) + '" aria-pressed="' + (f.qual === q.id ? 'true' : 'false') + '">' + escapeHtml(q.label) + '</button>';
+        });
+        qHtml += '</div></div>';
+      });
+      var pick = f.buildPick === 'bass' ? 'bass' : 'root';
+      var prev = '';
+      var sym = dictPreviewSymbol();
+      if (!sym) {
+        prev = '<p class="tiny muted dict-prev-hint">「ルート音」を選んで鍵盤をタップすると、ここにコードが組み上がります。例: <strong>ルート Db</strong> → <strong>M7(9)</strong> で <strong>DbM7(9)</strong>。ベース音に切り替えて <strong>C</strong> をタップすると <strong>/C</strong> が付きます。</p>';
+      } else {
+        var p = T.parseChord(sym);
+        if (!p || !p.supported) {
+          prev = '<p class="small muted">「' + escapeHtml(sym) + '」は組み立てられませんでした。</p>';
+        } else {
+          var bassChip = (p.bass && p.bassPc != null) ? '<span class="note-chip bass-chip"><i class="role-dot bass" style="background:var(--ct-pc-' + p.bassPc + ')"></i><strong>' + escapeHtml(p.bass) + '</strong><small>ベース</small></span>' : '';
+          prev = '<div class="dict-prev-main"><div class="dict-prev-sym">' + renderColoredChord(p.display) + '</div>' +
+            '<div class="dict-prev-meta"><span class="badge tonal">' + escapeHtml(p.label) + '</span><span class="small muted">構成音 ' + escapeHtml(p.notes.join(' ・ ')) + '</span></div>' +
+            '<div class="dict-prev-notes">' + p.tones.map(function (t) {
+              return '<span class="note-chip role-' + t.group + '"><i class="role-dot role-' + t.group + '"></i><strong>' + escapeHtml(t.note) + '</strong><small>' + escapeHtml(t.role === 'root' ? 'R' : t.label) + '</small></span>';
+            }).join('') + bassChip + '</div></div>' +
+            '<div class="dict-prev-actions"><button type="button" class="btn primary sm" data-act="dict-open">詳細・鍵盤ガイドを開く</button>' +
+            '<button type="button" class="btn tonal sm" data-act="dict-play">' + svgIcon('sound') + '試聴</button></div>';
+        }
+      }
+      var pickSeg = '<div class="seg small dict-pick-seg" role="tablist" aria-label="鍵盤で選ぶ音">' +
+        '<button type="button" class="' + (pick === 'root' ? 'active' : '') + '" data-act="dict-build-pick" data-pick="root" role="tab" aria-selected="' + (pick === 'root') + '">ルート音</button>' +
+        '<button type="button" class="' + (pick === 'bass' ? 'active' : '') + '" data-act="dict-build-pick" data-pick="bass" role="tab" aria-selected="' + (pick === 'bass') + '">ベース音（/X）</button></div>';
+      body = '<div class="dict-pane" data-pane="build">' +
+        dictBuilderKeyboardHTML({ rootPc: f.root, bassPc: f.bass }) +
+        '<div class="dict-pick-row">' + pickSeg +
+        '<button type="button" class="btn ghost sm dict-bass-clear' + (f.bass != null ? '' : ' hidden') + '" data-act="dict-bass-clear">ベースなし</button></div>' +
+        '<p class="tiny muted">「ルート音」で鍵盤をタップするとルートを選択。「ベース音（/X）」に切り替えてタップするとオンコードのベースを指定できます（もう一度タップで解除）。</p>' +
+        '<div class="dict-pick-status small" id="dictPickStatus"><span class="badge soft">ルート: ' + (f.root != null ? escapeHtml(roots[f.root]) : '—') + '</span><span class="badge soft">ベース: ' + (f.bass != null ? escapeHtml(roots[f.bass]) : 'なし') + '</span><span class="badge tonal">種類: ' + escapeHtml(dictQualById(f.qual) ? dictQualById(f.qual).label : 'メジャー') + '</span></div>' +
+        '<div class="dict-row dict-qual-row"><span class="filter-label">種類</span><div class="dict-qual-groups" id="dictQualChips">' + qHtml + '</div></div>' +
+        '<div class="dict-preview" id="dictPreview">' + prev + '</div></div>';
+    }
+    host.innerHTML = head + tabs + body;
+  }
+  function dictKeyTap(midi) {
+    var f = state.libFilters;
+    var pc = ((Number(midi) % 12) + 12) % 12;
+    if (f.dictTab === 'build') {
+      if (f.buildPick === 'bass') {
+        f.bass = (f.bass === pc) ? null : pc;
+      } else {
+        f.root = pc;
+        if (['ninth', 'alt', 'slash'].indexOf(f.cat) >= 0) f.cat = 'all';
+      }
+      f.limit = DICT_LIMIT;
+      renderDictBuilder();
+      renderLibGrid();
+    } else {
+      f.revSel = f.revSel || {};
+      if (f.revSel[pc] != null) delete f.revSel[pc];
+      else f.revSel[pc] = Number(midi);
+      renderDictBuilder();
+    }
   }
   function libDictResults() {
     var f = state.libFilters;
@@ -1900,11 +2098,11 @@
     html += '</div></div>';
 
     html += '<div class="detail-footer"><button class="btn primary" data-act="practice-chord" data-chord="' + escapeAttr(parsed.display) + '">' + svgIcon('play') + 'このコードを練習する</button>' +
-      '<span class="muted small">' + escapeHtml(parsed.canonical) + '</span></div>';
+      '<span class="muted small">' + escapeHtml(ctName(parsed.display)) + '</span></div>';
     html += '</div>';
     var prevBody = $('.modal-body');
     var prevScroll = prevBody ? prevBody.scrollTop : 0;
-    openModal(html, parsed.display + ' の詳細');
+    openModal(html, ctName(parsed.display) + ' の詳細');
     var modal = $('.modal'); if (modal) modal.classList.add('detail-modal');
     var newBody = $('.detail-modal .modal-body');
     if (newBody && prevScroll) newBody.scrollTop = prevScroll;
@@ -1958,36 +2156,335 @@
     if (!state.guide[which]) state.guide[which] = new GuidePlayer(container);
     return state.guide[which];
   }
-  function playProgression(prog) {
-    if (!prog) return;
+
+  /* ============================================ CHORDTUBE-STYLE SONG STAGE
+     Reference: ChordTube song screen (header + 4-col status, sticky 現在/次
+     bar with beat segments, 2-column measure grid with degrees).
+     Applied to progressions, songs, SongDB entries and ChordTube pastes.
+     Playback itself stays on the existing GuidePlayer (single AudioContext). */
+  var stageEls = { segs: [], curSym: null, curDeg: null, nextSym: null, nextDeg: null, keyEl: null, bpm: null, playBtn: null };
+  var STAGE_MAJOR_DEG = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
+  var STAGE_MINOR_DEG = ['I', '♭II', 'II', 'III', '♯III', 'IV', '♯IV', 'V', 'VI', '♯VI', 'VII', '♯VII'];
+
+  function stageKeyInfo(keyStr) {
+    var k = T.parseKey(keyStr || 'C') || T.parseKey('C');
+    return { key: k, tonic: k.tonic, tonicPc: k.tonicPc, mode: k.mode, label: k.tonic + ' ' + (k.mode === 'minor' ? 'minor' : 'major') };
+  }
+  function stageDegreePc(pc, k) {
+    if (pc == null || !k) return '';
+    var off = ((pc - k.tonicPc) % 12 + 12) % 12;
+    return (k.mode === 'minor' ? STAGE_MINOR_DEG : STAGE_MAJOR_DEG)[off];
+  }
+  function stageDegreeFor(parsed, keyStr) {
+    if (!parsed || parsed.isNoChord || !parsed.supported) return '—';
+    var k = T.parseKey(keyStr || 'C') || T.parseKey('C');
+    var out = stageDegreePc(parsed.rootPc, k) + (T.chordTubeSuffix ? T.chordTubeSuffix(parsed) : '');
+    if (parsed.bassPc != null) out += '/' + stageDegreePc(parsed.bassPc, k);
+    return out;
+  }
+  function makeStageSpecFromProgression(prog) {
     var ev = progressionEvents(prog);
+    var bpb = ev.beatsPerBar || 4;
+    var isCustom = prog.sourceType === 'custom' || state.customProgs.some(function (c) { return c.id === prog.id; });
+    return {
+      keyId: 'prog:' + (prog.id || prog.name || ''), kind: 'progression', id: prog.id || null,
+      title: prog.name || 'コード進行', artist: isCustom ? 'マイ進行' : (prog.subtitle || '定番進行'),
+      subtitle: isCustom ? 'マイ進行' : (prog.subtitle ? ('コード進行・' + prog.subtitle) : '定番コード進行'), key: prog.key || 'C',
+      timeSig: prog.timeSig || (bpb + '/4'), bpm: Number(prog.bpm) || 100, modulations: 0,
+      beatsPerBar: bpb, events: ev.events, source: prog
+    };
+  }
+  function makeStageSpecFromSong(song) {
+    var parsedText = song.text ? T.parseChordTubeText(song.text) : null;
+    var meta = (parsedText && parsedText.meta) || {};
+    var keyStr = song.key || meta.key || 'C';
+    var timeSig = song.timeSig || meta.timeSig || '4/4';
+    var ev;
+    if (parsedText && parsedText.chordCount) ev = T.buildEvents(parsedText, { key: keyStr, timeSig: timeSig });
+    else ev = T.buildEvents({ chords: song.chords || [], key: keyStr }, { defaultBeats: 4, beatsPerBar: 4, key: keyStr });
+    return {
+      keyId: (song.songdb ? 'songdb:' : 'song:') + (song.id || song.title || ''), kind: song.songdb ? 'songdb' : 'song', id: song.id || null,
+      title: song.title || '無題の楽曲', artist: song.artist || meta.artist || 'アーティスト未設定',
+      subtitle: song.songdb ? ('楽曲DB・' + (song.source || 'オープンデータ')) : 'ChordTube形式・AI解析推定',
+      key: keyStr, timeSig: timeSig, bpm: Number(song.bpm || meta.bpm) || 100,
+      modulations: (parsedText && parsedText.modulations) ? parsedText.modulations.length : 0,
+      beatsPerBar: ev.beatsPerBar || 4, events: ev.events, source: song, sourceUrl: song.sourceUrl || ''
+    };
+  }
+  function makeStageSpecFromSongDb(song) {
+    if (!song) return null;
+    return makeStageSpecFromSong(Object.assign({}, song, { songdb: true }));
+  }
+  function makeStageSpecFromText(text, meta) {
+    meta = meta || {};
+    var parsed = T.parseChordTubeText(text || '');
+    var pm = parsed.meta || {};
+    var keyStr = meta.key || pm.key || 'C';
+    var timeSig = meta.timeSig || pm.timeSig || '4/4';
+    var ev = T.buildEvents(parsed, { key: keyStr, timeSig: timeSig });
+    return {
+      keyId: 'ct:' + (meta.title || pm.title || '') + ':' + String(text || '').length, kind: 'chordtube', id: null,
+      title: meta.title || pm.title || '貼り付けたコード進行', artist: meta.artist || pm.artist || 'ChordTubeコピペ',
+      subtitle: 'ChordTube形式・AI解析推定', key: keyStr, timeSig: timeSig,
+      bpm: Number(meta.bpm || pm.bpm) || 100, modulations: (parsed.modulations || []).length,
+      beatsPerBar: ev.beatsPerBar || 4, events: ev.events, sourceText: text || ''
+    };
+  }
+  function buildStageSections(spec) {
+    var events = spec.events || [];
+    var bpb = spec.beatsPerBar || 4;
+    var sections = [], curSec = null, curMsr = null, seq = 0;
+    events.forEach(function (ev, idx) {
+      var secName = (ev.section != null && ev.section !== '') ? ev.section : '進行';
+      if (!curSec || curSec.name !== secName) { curSec = { name: secName, measures: [] }; sections.push(curSec); curMsr = null; }
+      var mKey = (ev.measure != null && ev.measure !== '') ? String(ev.measure) : null;
+      var same = curMsr && mKey != null && curMsr.measureKey === mKey && curMsr.sectionName === secName;
+      if (!same) {
+        seq++;
+        var start = ev.startBeat != null ? ev.startBeat : 0;
+        curMsr = { sectionName: secName, measureKey: mKey, measure: mKey != null ? mKey : String(seq), seq: seq, startBeat: start, events: [], totalBeats: 0 };
+        curSec.measures.push(curMsr);
+      }
+      var rel = Math.max(0, (ev.startBeat != null ? ev.startBeat : curMsr.startBeat + curMsr.totalBeats) - curMsr.startBeat);
+      var beats = ev.beats != null && ev.beats > 0 ? ev.beats : bpb;
+      curMsr.events.push({ idx: idx, ev: ev, relStart: rel, beats: beats });
+      curMsr.totalBeats = Math.max(curMsr.totalBeats, rel + beats);
+    });
+    return sections;
+  }
+  function stageChordHtml(ev) {
+    if (!ev) return '—';
+    if (ev.parsed && ev.parsed.isNoChord) return '<span class="sn-empty">' + escapeHtml(ev.display || 'N.C.') + '</span>';
+    if (ev.parsed && ev.parsed.supported) return renderColoredChord(ev.display || ev.symbol || '');
+    return '<span class="sn-empty">' + escapeHtml(ev.display || ev.symbol || '—') + '</span>';
+  }
+  function renderSongStage() {
+    var host = $('#songStage');
+    if (!host) return;
+    stageEls = { segs: [], curSym: null, curDeg: null, nextSym: null, nextDeg: null, keyEl: null, bpm: null, playBtn: null };
+    var spec = state.songStage;
+    if (!spec || !spec.events || !spec.events.length) {
+      host.classList.add('hidden'); host.innerHTML = ''; host.removeAttribute('data-stage-key');
+      return;
+    }
+    host.classList.remove('hidden');
+    host.dataset.stageKey = spec.keyId || '';
+    var ki = stageKeyInfo(spec.key);
+    var bpb = spec.beatsPerBar || 4;
+    var sections = buildStageSections(spec);
+    var evToMsr = {};
+    var html = '<div class="stage-panel">' +
+      '<header class="stage-head">' +
+        '<div class="stage-head-row"><div class="stage-titles">' +
+          '<p class="stage-artist">' + escapeHtml(spec.artist || '') + '</p>' +
+          '<h2 class="stage-title">' + escapeHtml(spec.title || '') + '</h2>' +
+          '<p class="stage-sub tiny muted">' + escapeHtml(spec.subtitle || '') + '</p>' +
+        '</div><div class="stage-head-actions">' +
+          '<button type="button" class="icon-btn stage-btn" data-act="stage-play" aria-label="再生／一時停止">' + svgIcon('play') + '</button>' +
+          '<button type="button" class="icon-btn stage-btn" data-act="stage-stop" aria-label="停止"><span class="stage-stop-glyph" aria-hidden="true">■</span></button>' +
+          '<button type="button" class="btn ghost xs stage-close-btn" data-act="stage-close">閉じる</button>' +
+        '</div></div>' +
+        '<div class="stage-status">' +
+          '<div class="st-cell st-key"><span class="st-label">キー</span><strong class="st-val st-key-val">' + renderColoredChord(ki.tonic) + '<small>' + escapeHtml(ki.mode) + '</small></strong></div>' +
+          '<div class="st-cell"><span class="st-label">拍子</span><strong class="st-val">' + escapeHtml(spec.timeSig || (bpb + '/4')) + '</strong></div>' +
+          '<div class="st-cell"><span class="st-label">テンポ</span><strong class="st-val"><span id="stageBpmVal">' + escapeHtml(String(spec.bpm || 100)) + '</span><small>BPM</small></strong></div>' +
+          '<div class="st-cell"><span class="st-label">転調</span><strong class="st-val">' + escapeHtml(String(spec.modulations || 0)) + '<small>回</small></strong></div>' +
+        '</div>' +
+      '</header>' +
+      '<div class="stage-nowbar" id="stageNowBar">' +
+        '<div class="sn-row">' +
+          '<div class="sn-cell sn-now"><span class="sn-label">現在</span><div class="sn-sym" id="stageCurSym"></div><div class="sn-deg" id="stageCurDeg"></div></div>' +
+          '<div class="sn-cell sn-next"><span class="sn-label">次</span><div class="sn-sym sn-next-sym" id="stageNextSym"></div><div class="sn-deg" id="stageNextDeg"></div></div>' +
+        '</div>' +
+        '<div class="sn-progress-row">' +
+          '<div class="sn-segs" id="stageSegs" style="--beats:' + bpb + '">' + Array.apply(null, { length: bpb }).map(function () { return '<span class="sn-seg"><i></i></span>'; }).join('') + '</div>' +
+          '<span class="sn-key" id="stageKeyPill">' + escapeHtml(ki.label) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="stage-grid" id="stageGrid">';
+    sections.forEach(function (sec, si) {
+      html += '<section class="msr-section"><h3 class="msr-sec-head"><span>' + escapeHtml(sec.name || '進行') + '</span><span class="msr-sec-line" aria-hidden="true"></span></h3><div class="msr-grid">';
+      sec.measures.forEach(function (msr, mi) {
+        var mid = 'stage-msr-' + si + '-' + mi;
+        var firstIdx = msr.events[0].idx;
+        msr.events.forEach(function (me) { evToMsr[me.idx] = mid; });
+        var chordsHtml = '';
+        var maxLen = 0;
+        msr.events.forEach(function (me) {
+          var ev = me.ev;
+          var symHtml;
+          if (ev.parsed && ev.parsed.isNoChord) symHtml = '<span class="sn-empty">' + escapeHtml(ev.display || 'N.C.') + '</span>';
+          else if (ev.parsed && ev.parsed.supported) symHtml = renderColoredChord(ev.display || ev.symbol || '');
+          else symHtml = '<span class="sn-empty">' + escapeHtml(ev.display || ev.symbol || '?') + '</span>';
+          var rawSym = ctName(ev.display || ev.symbol || '');
+          maxLen = Math.max(maxLen, rawSym.length);
+          chordsHtml += '<span class="msr-chord" id="stage-ch-' + me.idx + '" style="flex:' + Math.max(1, me.beats) + ' 1 0" data-act="stage-chord-detail" data-chord="' + escapeAttr(ev.display || ev.symbol || '') + '">' +
+            '<span class="msr-sym">' + symHtml + '</span><span class="msr-deg">' + escapeHtml(stageDegreeFor(ev.parsed, spec.key)) + '</span></span>';
+        });
+        var noLabel = msr.measure != null ? String(msr.measure) : String(msr.seq);
+        var dividers = '';
+        for (var d = 1; d < bpb; d++) dividers += '<i style="left:' + ((d / bpb) * 100) + '%"></i>';
+        var layoutCls = msr.events.length > 2 ? ' many' : (msr.events.length === 2 ? (maxLen > 7 ? ' wide' : ' two') : '');
+        html += '<div class="msr-card' + (layoutCls ? ' multi' : '') + '" id="' + mid + '" data-act="stage-measure" data-ev-idx="' + firstIdx + '" data-measure="' + escapeAttr(noLabel) + '" role="button" tabindex="0" aria-label="小節 ' + escapeAttr(noLabel) + ' から再生">' +
+          '<span class="msr-no">' + escapeHtml(noLabel) + '</span>' +
+          '<span class="msr-dividers" aria-hidden="true">' + dividers + '</span>' +
+          '<span class="msr-chords' + layoutCls + '">' + chordsHtml + '</span>' +
+          '</div>';
+      });
+      html += '</div></section>';
+    });
+    html += '</div></div>';
+    host.innerHTML = html;
+    spec._evToMsr = evToMsr;
+    spec._curIdx = -1;
+    spec._lastMsrEl = null;
+    spec._lastChordEl = null;
+    stageEls.segs = Array.prototype.slice.call(host.querySelectorAll('#stageSegs .sn-seg'));
+    stageEls.curSym = host.querySelector('#stageCurSym'); stageEls.curDeg = host.querySelector('#stageCurDeg');
+    stageEls.nextSym = host.querySelector('#stageNextSym'); stageEls.nextDeg = host.querySelector('#stageNextDeg');
+    stageEls.keyEl = host.querySelector('#stageKeyPill');
+    stageEls.bpm = host.querySelector('#stageBpmVal');
+    stageEls.playBtn = host.querySelector('[data-act="stage-play"]');
+  }
+  function updateSongStagePlayer(idx, inBar, beatPos, playing) {
+    var spec = state.songStage;
+    if (!spec || !spec.events || !spec.events.length || !stageEls.curSym) return;
+    var events = spec.events;
+    idx = (idx == null || idx < 0) ? 0 : Math.min(idx, events.length - 1);
+    var bpb = spec.beatsPerBar || 4;
+    var pb = (beatPos != null && isFinite(beatPos) && beatPos > 0) ? (((beatPos % bpb) + bpb) % bpb) : 0;
+    if (inBar != null && inBar >= 0) { var whole = Math.floor(pb); if (whole !== inBar) pb = inBar + (pb - whole); }
+    var beatIdx = Math.min(bpb - 1, Math.max(0, Math.floor(pb)));
+    var frac = pb - Math.floor(pb);
+    if (!playing && (beatPos == null || beatPos <= 0)) frac = 0;
+    if (stageEls.playBtn) stageEls.playBtn.innerHTML = svgIcon(playing ? 'pause' : 'play');
+    if (stageEls.segs.length) {
+      stageEls.segs.forEach(function (seg, i) {
+        var done = i < beatIdx || (i === beatIdx && frac >= 0.999);
+        var cur = i === beatIdx && !done;
+        seg.classList.toggle('done', done);
+        seg.classList.toggle('on', cur && (playing || frac > 0));
+        var fill = seg.firstElementChild;
+        if (fill) fill.style.transform = 'scaleX(' + (done ? 1 : (cur ? (frac > 0 ? frac : 0) : 0)) + ')';
+      });
+    }
+    if (idx !== spec._curIdx) {
+      spec._curIdx = idx;
+      var ev = events[idx];
+      var nextEv = events[idx + 1] || null;
+      if (stageEls.curSym) stageEls.curSym.innerHTML = stageChordHtml(ev);
+      if (stageEls.curDeg) stageEls.curDeg.textContent = stageDegreeFor(ev.parsed, spec.key);
+      if (stageEls.nextSym) stageEls.nextSym.innerHTML = nextEv ? stageChordHtml(nextEv) : '<span class="sn-empty">—</span>';
+      if (stageEls.nextDeg) stageEls.nextDeg.textContent = nextEv ? stageDegreeFor(nextEv.parsed, spec.key) : '';
+      var host = $('#songStage');
+      if (host) {
+        if (spec._lastMsrEl) spec._lastMsrEl.classList.remove('is-active');
+        if (spec._lastChordEl) spec._lastChordEl.classList.remove('is-current');
+        var mid = spec._evToMsr && spec._evToMsr[idx];
+        var msrEl = mid ? host.querySelector('#' + mid) : null;
+        var chordEl = host.querySelector('#stage-ch-' + idx);
+        if (msrEl) { msrEl.classList.add('is-active'); spec._lastMsrEl = msrEl; }
+        if (chordEl) { chordEl.classList.add('is-current'); spec._lastChordEl = chordEl; }
+      }
+    }
+  }
+  function stageGuideMeta(spec) {
+    return {
+      title: spec.title, key: spec.key, bpm: spec.bpm || 100, beatsPerBar: spec.beatsPerBar || 4,
+      repeat: false, metronome: true, speed: 1,
+      onIndexSound: triggerGuideChord,
+      onFrame: function (idx, ev, inBar, beatPos, playing) { updateSongStagePlayer(idx, inBar, beatPos, playing); },
+      onBpmChange: function (bpm) {
+        if (state.songStage) {
+          state.songStage.bpm = bpm;
+          if (stageEls.bpm) stageEls.bpm.textContent = String(bpm);
+        }
+      }
+    };
+  }
+  function setSongStage(spec, opts) {
+    state.songStage = spec || null;
+    renderSongStage();
+    if (spec && spec.events && spec.events.length) updateSongStagePlayer(0, null, 0, false);
+    if (spec && (!opts || opts.scroll !== false)) {
+      setTimeout(function () {
+        var el = $('#songStage');
+        if (el && !el.classList.contains('hidden')) { try { el.scrollIntoView({ block: 'start' }); } catch (e) {} }
+      }, 60);
+    }
+  }
+  function stageStartFromEvent(evIdx) {
+    var spec = state.songStage;
+    if (!spec || !spec.events || !spec.events.length) return;
+    evIdx = Math.max(0, Math.min(spec.events.length - 1, Number(evIdx) || 0));
     var gp = ensureGuide('songs', $('#songsPlayerDock'));
     $('#songsPlayerDock').classList.remove('hidden');
-    gp.load(ev.events, {
-      title: prog.name, key: prog.key || 'C', bpm: prog.bpm || 100, beatsPerBar: ev.beatsPerBar || 4,
-      repeat: false, metronome: true, speed: 1,
-      onIndexSound: triggerGuideChord
-    });
+    if (!gp.events || gp._stageKey !== spec.keyId || gp.events.length !== spec.events.length) {
+      gp.load(spec.events, stageGuideMeta(spec));
+      gp._stageKey = spec.keyId;
+    }
+    var ev = spec.events[evIdx];
+    gp.beatPos = ev.startBeat != null ? ev.startBeat : 0;
+    gp.lastTick = performance.now(); gp.lastBeat = -1; gp.soundIndex = -1;
+    if (!gp.playing) gp.play();
+    else { gp.evaluate(); }
+    updateSongStagePlayer(evIdx, null, gp.beatPos, gp.playing);
+  }
+  function stageTogglePlay() {
+    var spec = state.songStage;
+    if (!spec) return;
+    var gp = state.guide.songs;
+    if (gp && gp._stageKey === spec.keyId && gp.events && gp.events.length === spec.events.length) {
+      if (gp.isPlaying()) gp.pause(); else gp.play();
+    } else {
+      stageStartFromEvent(spec._curIdx >= 0 ? spec._curIdx : 0);
+    }
+  }
+  function stageStopPlayback() {
+    var gp = state.guide.songs;
+    if (gp) gp.stop();
+  }
+  function closeSongStage() {
+    var gp = state.guide.songs;
+    if (gp && gp.isPlaying()) gp.stop();
+    state.songStage = null;
+    renderSongStage();
+  }
+  function openStageFromChordTubeForm() {
+    var f = readCTForm();
+    if (!f.text.trim()) { showToast('コード進行テキストを入力してください', 'error'); return; }
+    var parsed = T.parseChordTubeText(f.text);
+    if (!parsed.chordCount) { showToast('コードを解析できませんでした', 'error'); return; }
+    var spec = makeStageSpecFromText(f.text, { title: f.title || parsed.meta.title, artist: f.artist || parsed.meta.artist, key: f.key || parsed.meta.key, bpm: f.bpm || parsed.meta.bpm });
+    setSongStage(spec);
+  }
+
+  function playProgression(prog) {
+    if (!prog) return;
+    var spec = makeStageSpecFromProgression(prog);
+    var gp = ensureGuide('songs', $('#songsPlayerDock'));
+    $('#songsPlayerDock').classList.remove('hidden');
+    gp.load(spec.events, stageGuideMeta(spec));
+    gp._stageKey = spec.keyId;
+    setSongStage(spec, { scroll: false });
     gp.play();
     pushRecent('prog', prog.id);
-    setTimeout(function () { var m = $('#songsPlayerDock .player'); if (m) m.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 60);
+    setTimeout(function () { var el = $('#songStage'); if (el && !el.classList.contains('hidden')) { try { el.scrollIntoView({ block: 'start' }); } catch (e) {} } }, 60);
   }
   function playSong(song) {
     if (!song) return;
-    var parsed = T.parseChordTubeText(song.text || '');
-    var ev = T.buildEvents(parsed, { key: song.key || (parsed.meta && parsed.meta.key) || 'C', timeSig: song.timeSig || (parsed.meta && parsed.meta.timeSig) || '4/4' });
+    var spec = makeStageSpecFromSong(song);
     var gp = ensureGuide('songs', $('#songsPlayerDock'));
     $('#songsPlayerDock').classList.remove('hidden');
-    gp.load(ev.events, {
-      title: song.title, key: song.key || (parsed.meta && parsed.meta.key) || 'C',
-      bpm: song.bpm || (parsed.meta && parsed.meta.bpm) || 100,
-      beatsPerBar: ev.beatsPerBar || 4, repeat: false, metronome: true, speed: 1,
-      onIndexSound: triggerGuideChord
-    });
+    gp.load(spec.events, stageGuideMeta(spec));
+    gp._stageKey = spec.keyId;
+    setSongStage(spec, { scroll: false });
     gp.play();
     pushRecent('song', song.id);
-    setTimeout(function () { var m = $('#songsPlayerDock .player'); if (m) m.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 60);
+    setTimeout(function () { var el = $('#songStage'); if (el && !el.classList.contains('hidden')) { try { el.scrollIntoView({ block: 'start' }); } catch (e) {} } }, 60);
   }
+
+
   function renderProgressionsPanel() {
     var host = $('#panel-progressions');
     var html = '<p class="page-lead small muted">定番のコード進行を再生・練習できます。タイムラインの幅は各コードの拍数（演奏時間）に比例します。BPM・メトロノーム・速度を変えてガイド再生できます。</p>';
@@ -1999,11 +2496,12 @@
         '<button class="icon-btn star-btn' + (fav ? ' on' : '') + '" data-act="fav-prog" data-id="' + escapeAttr(p.id) + '" aria-label="お気に入り" aria-pressed="' + fav + '">' + svgIcon('star') + '</button></div>' +
         '<div class="chord-row">' + p.chords.map(function (c, i) {
           var a = T.analyzeChord(c, p.key || 'C');
-          return '<span class="chord-pill" title="' + escapeAttr(a.label) + '">' + renderColoredChord(c) + '<small>' + escapeHtml(a.diatonic ? a.roman : a.categoryLabel) + '</small></span>' + (i < p.chords.length - 1 ? '<span class="arrow" aria-hidden="true">→</span>' : '');
+          return '<span class="chord-pill" title="' + escapeAttr(a.label) + '"><span class="cp-sym">' + renderColoredChord(c) + '</span><small>' + escapeHtml(a.diatonic ? a.roman : a.categoryLabel) + '</small></span>' + (i < p.chords.length - 1 ? '<span class="arrow" aria-hidden="true">→</span>' : '');
         }).join('') + '</div>' +
         '<p class="small">' + escapeHtml(p.description || '') + '</p>' +
         (p.memo ? '<p class="small muted memo-text">メモ: ' + escapeHtml(p.memo) + '</p>' : '') +
         '<div class="card-actions"><button class="btn primary sm" data-act="play-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('play') + '再生</button>' +
+        '<button class="btn tonal sm" data-act="stage-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('music') + 'コード譜</button>' +
         '<button class="btn tonal sm" data-act="practice-prog" data-id="' + escapeAttr(p.id) + '">練習する</button>' +
         '<button class="btn ghost sm" data-act="dup-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('copy') + '複製してマイ進行へ</button>' +
         (p.sourceType === 'custom' ? '<button class="btn ghost sm" data-act="edit-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('edit') + '編集</button><button class="btn ghost sm danger-text" data-act="del-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('trash') + '削除</button>' : '') +
@@ -2052,6 +2550,7 @@
         '<div class="section-summary">' + parsed.sections.map(function (sec) { return '<span class="pill">' + escapeHtml(sec.name || '無題') + ' ' + sec.bars.length + '小節</span>'; }).join('') + '<span class="pill">' + parsed.chordCount + 'コード</span></div>' +
         '<details class="song-details"><summary>コード進行を表示（' + parsed.chordCount + 'コード）</summary><div class="song-sheet">' + renderSongSheet(parsed) + '</div></details>' +
         '<div class="card-actions"><button class="btn primary sm" data-act="play-song" data-id="' + escapeAttr(s.id) + '">' + svgIcon('play') + '再生</button>' +
+        '<button class="btn tonal sm" data-act="stage-song" data-id="' + escapeAttr(s.id) + '">' + svgIcon('music') + 'コード譜</button>' +
         '<button class="btn tonal sm" data-act="practice-song" data-id="' + escapeAttr(s.id) + '">練習する</button>' +
         (isUser ? '<button class="btn ghost sm" data-act="edit-song" data-id="' + escapeAttr(s.id) + '">' + svgIcon('edit') + '編集</button><button class="btn ghost sm danger-text" data-act="del-song" data-id="' + escapeAttr(s.id) + '">' + svgIcon('trash') + '削除</button>' : '<button class="btn ghost sm" data-act="copy-sample-to-editor">' + svgIcon('edit') + '編集して保存</button>') +
         '</div></article>';
@@ -2076,11 +2575,12 @@
           '<button class="icon-btn star-btn' + (fav ? ' on' : '') + '" data-act="fav-prog" data-id="' + escapeAttr(p.id) + '" aria-label="お気に入り" aria-pressed="' + fav + '">' + svgIcon('star') + '</button></div>' +
           '<div class="chord-row">' + p.chords.map(function (c, i) {
             var parsed = T.parseChord(c);
-            return '<span class="chord-pill' + (parsed.supported ? '' : ' unsupported') + '">' + (parsed.supported && !parsed.isNoChord ? renderColoredChord(c) : escapeHtml(c)) + (parsed.supported && !parsed.isNoChord ? '<small>' + escapeHtml(T.analyzeChord(parsed, p.key || 'C').label) + '</small>' : (parsed.isNoChord ? '' : '<small>未対応</small>')) + '</span>' + (i < p.chords.length - 1 ? '<span class="arrow">→</span>' : '');
+            return '<span class="chord-pill' + (parsed.supported ? '' : ' unsupported') + '">' + (parsed.supported && !parsed.isNoChord ? '<span class="cp-sym">' + renderColoredChord(c) + '</span>' : escapeHtml(c)) + (parsed.supported && !parsed.isNoChord ? '<small>' + escapeHtml(T.analyzeChord(parsed, p.key || 'C').label) + '</small>' : (parsed.isNoChord ? '' : '<small>未対応</small>')) + '</span>' + (i < p.chords.length - 1 ? '<span class="arrow">→</span>' : '');
           }).join('') + '</div>' +
           '<p class="small memo-text">' + (p.memo ? 'メモ: ' + escapeHtml(p.memo) : '<span class="muted">メモなし</span>') + '</p>' +
           '<p class="tiny muted">' + ev.events.length + 'イベント ・ 合計' + ev.totalBeats + '拍</p>' +
           '<div class="card-actions"><button class="btn primary sm" data-act="play-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('play') + '再生</button>' +
+          '<button class="btn tonal sm" data-act="stage-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('music') + 'コード譜</button>' +
           '<button class="btn tonal sm" data-act="practice-prog" data-id="' + escapeAttr(p.id) + '">練習する</button>' +
           '<button class="btn ghost sm" data-act="edit-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('edit') + '編集</button>' +
           '<button class="btn ghost sm" data-act="dup-prog" data-id="' + escapeAttr(p.id) + '">' + svgIcon('copy') + '複製</button>' +
@@ -2314,6 +2814,9 @@
     this.beatInfoEl.textContent = '拍 1 / ' + this.beatsPerBar;
     this.updateBeatDots(0);
     this.highlight(0);
+    if (this.meta && this.meta.onFrame) {
+      try { this.meta.onFrame(0, this.events[0] || null, -1, 0, false); } catch (e) {}
+    }
   };
   GuidePlayer.prototype.isPlaying = function () { return this.playing; };
   GuidePlayer.prototype.renderTimeline = function () {
@@ -2321,7 +2824,7 @@
     var minWidth = Math.max(0, this.totalBeats * 20);
     this.timeline.innerHTML = '<div class="timeline-inner" style="min-width:' + minWidth + 'px">' +
       this.events.map(function (ev, i) {
-        return '<button type="button" class="timeline-event' + (ev.isNoChord ? ' nc' : '') + '" data-idx="' + i + '" style="flex:' + ev.beats + ' 0 0" title="' + escapeAttr(ev.display + '（' + ev.beats + '拍）') + '"><span class="te-inner">' + renderColoredChord(ev.display) + '</span></button>';
+        return '<button type="button" class="timeline-event' + (ev.isNoChord ? ' nc' : '') + '" data-idx="' + i + '" style="flex:' + ev.beats + ' 0 0" title="' + escapeAttr(ctName(ev.display) + '（' + ev.beats + '拍）') + '"><span class="te-inner">' + renderColoredChord(ctName(ev.display)) + '</span></button>';
       }).join('') + '</div>';
     var idx = this.activeIndex;
     if (idx >= 0) {
@@ -2359,6 +2862,10 @@
     }
     this.soundIndex = -1;
     silenceGuideChord(60);
+    if (this.meta && this.meta.onFrame) {
+      var fIdx = this.activeIndex >= 0 ? this.activeIndex : 0;
+      try { this.meta.onFrame(fIdx, this.events[fIdx] || null, null, this.beatPos, false); } catch (e) {}
+    }
     try { if (A.setBusyHold) A.setBusyHold(this._holdName, false); } catch (e) {}
   };
   GuidePlayer.prototype.stop = function (silent) {
@@ -2370,6 +2877,9 @@
     this.updateBeatDots(-1);
     this.highlight(this.events.length ? 0 : -1);
     this.beatInfoEl.textContent = '停止';
+    if (this.meta && this.meta.onFrame) {
+      try { this.meta.onFrame(0, this.events[0] || null, -1, 0, false); } catch (e) {}
+    }
     try { if (A.setBusyHold) A.setBusyHold(this._holdName, false); } catch (e) {}
     if (!silent && this.meta.onStateChange) this.meta.onStateChange(false);
   };
@@ -2430,6 +2940,10 @@
       if (this.meta.onIndexSound) {
         try { this.meta.onIndexSound(idx, this.events[idx], this); } catch (e) {}
       }
+    }
+    if (this.meta && this.meta.onFrame) {
+      var fIdx = idx >= 0 ? idx : (atEnd && this.events.length ? this.events.length - 1 : 0);
+      try { this.meta.onFrame(fIdx, this.events[fIdx] || null, inBar, this.beatPos, this.playing); } catch (e) {}
     }
   };
   GuidePlayer.prototype.updateBeatDots = function (inBar) {
@@ -2544,14 +3058,16 @@
   }
   function playSongDb(song) {
     if (!song) return;
-    var keyStr = song.key || 'C';
-    var ev = T.buildEvents({ chords: song.chords || [], key: keyStr }, { defaultBeats: 4, beatsPerBar: 4, key: keyStr });
+    var spec = makeStageSpecFromSongDb(song);
+    if (!spec || !spec.events.length) { showToast('この楽曲にはコードがありません', 'error'); return; }
     var gp = ensureGuide('songs', $('#songsPlayerDock'));
     $('#songsPlayerDock').classList.remove('hidden');
-    gp.load(ev.events, { title: song.title, key: keyStr, bpm: 100, beatsPerBar: ev.beatsPerBar || 4, repeat: false, metronome: true, speed: 1, onIndexSound: triggerGuideChord });
+    gp.load(spec.events, stageGuideMeta(spec));
+    gp._stageKey = spec.keyId;
+    setSongStage(spec, { scroll: false });
     gp.play();
     pushRecent('song', song.id);
-    setTimeout(function () { var m = $('#songsPlayerDock .player'); if (m) m.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 60);
+    setTimeout(function () { var el = $('#songStage'); if (el && !el.classList.contains('hidden')) { try { el.scrollIntoView({ block: 'start' }); } catch (e) {} } }, 60);
   }
   function practiceSongDb(song) {
     if (!song) return;
@@ -2665,6 +3181,7 @@
       '<div class="sdb-progress-row" aria-label="コード進行">' + pills + '</div>' +
       '<div class="card-actions">' +
         '<button class="btn primary sm" data-act="sdb-play" data-id="' + escapeAttr(s.id) + '">' + svgIcon('play') + '再生</button>' +
+        '<button class="btn tonal sm" data-act="stage-song" data-id="' + escapeAttr(s.id) + '">' + svgIcon('music') + 'コード譜</button>' +
         '<button class="btn tonal sm" data-act="sdb-practice" data-id="' + escapeAttr(s.id) + '">練習画面へ送る</button>' +
         '<button class="btn ghost sm" data-act="sdb-edit" data-id="' + escapeAttr(s.id) + '">' + svgIcon('edit') + '編集</button>' +
         '<button class="btn ghost sm" data-act="sdb-dup" data-id="' + escapeAttr(s.id) + '">' + svgIcon('copy') + '複製</button>' +
@@ -2964,8 +3481,8 @@
       '<div class="card ct-notice">' +
       '<h3>ChordTube連携について</h3>' +
       '<p class="ct-why" id="ctWhy"><strong>URLを貼るだけでは読み込めません。</strong> ミニアプリは外部通信ができず、ChordTube（<a href="https://chordtube.net" target="_blank" rel="noopener">chordtube.net</a>）の利用規約（2026年12月13日更新）でも自動取得が禁止されているためです。ChordTubeのページに表示されたコード進行を<strong>コピーして下の欄に貼り付けて</strong>ください（貼ると自動でプレビューされます）。</p>' +
-      '<p class="small muted">ChordTubeには公開APIがなく、本アプリはスクレイピングや外部への自動フェッチを一切行いません。コピー＆ペーストしたテキストをそのまま解析し、<code>FM7</code>, <code>Cadd9/E</code>, <code>F#m7-5</code>, <code>Am7(11)</code> 等の元表記を別形式へ変換しません。AI解析による推定コードには<strong>「推定」バッジ</strong>を表示します。</p>' +
-      '<div class="badge-row"><span class="badge est">' + svgIcon('info') + 'AI解析推定データには「推定」表示</span><span class="badge soft">元表記を自動変換しません</span></div>' +
+      '<p class="small muted">ChordTubeには公開APIがなく、本アプリはスクレイピングや外部への自動フェッチを一切行いません。コピー＆ペーストしたテキストをそのまま解析し、コードの表示は ChordTube 表記（<code>M7</code>, <code>M7(9)</code>, <code>m7(b5)</code> など）に揃えます。ルートの♭/♯表記や未対応表記（<code>Abadd/C</code> など）は勝手に別コードへ変換しません。AI解析による推定コードには<strong>「推定」バッジ</strong>を表示します。</p>' +
+      '<div class="badge-row"><span class="badge est">' + svgIcon('info') + 'AI解析推定データには「推定」表示</span><span class="badge soft">ChordTube表記に統一（未対応はそのまま）</span></div>' +
       '</div>' +
       '<div class="card">' +
       '<h3>1. 参考URL（任意）</h3>' +
@@ -3072,7 +3589,7 @@
   function renderCTPreview(parsed, extraMeta) {
     var host = $('#ctPreview'); if (!host) return;
     host.classList.remove('hidden');
-    var html = '<div class="preview-head"><span class="badge est">' + svgIcon('info') + 'ChordTube形式・AI解析推定データ</span><span class="small muted">' + parsed.chordCount + 'コード ・ ' + parsed.barCount + '小節 ・ ' + parsed.sections.length + 'セクション</span></div>';
+    var html = '<div class="preview-head"><span class="badge est">' + svgIcon('info') + 'ChordTube形式・AI解析推定データ</span><span class="small muted">' + parsed.chordCount + 'コード ・ ' + parsed.barCount + '小節 ・ ' + parsed.sections.length + 'セクション</span><button type="button" class="btn primary sm" data-act="stage-ct">' + svgIcon('music') + 'コード譜を開く</button></div>';
     if (parsed.modulations && parsed.modulations.length) {
       html += '<div class="badge-row">' + parsed.modulations.map(function (mo) {
         return '<span class="badge soft">転調: ' + escapeHtml(mo.from) + ' → ' + escapeHtml(mo.to) + '</span>';
@@ -4534,7 +5051,7 @@
       '<div class="memo-block"><h4>ChordTube（<a href="https://chordtube.net" target="_blank" rel="noopener">chordtube.net</a>）</h4>' +
       '<ul class="small"><li>利用規約（2026年12月13日更新）: プログラムによる自動大量取得・アクセス制限回避・営利目的利用・AI学習/蒸留目的の収集は禁止。公開APIの記載なし。</li>' +
       '<li>本アプリは無断スクレイピング・外部fetchを一切行いません。URLは参照リンクとして保存し、公式ページはリンクから手動で開きます。</li>' +
-      '<li>コピー＆ペーストしたテキストをそのまま解析し、<code>FM7</code>, <code>Cadd9/E</code>, <code>F#m7-5</code>, <code>Am7(11)</code> 等の元表記を別形式へ変換しません。</li>' +
+      '<li>コピー＆ペーストしたテキストをそのまま解析し、コードの表示は ChordTube 表記（<code>M7</code>, <code>M7(9)</code>, <code>m7(b5)</code> 等）に揃えます（元の入力・保存トークンは保持）。</li>' +
       '<li>ChordTubeのAI解析による推定コードには「推定」バッジ（ChordTube形式・AI解析推定データ）を明示します。</li></ul></div>' +
       '<div class="memo-block"><h4>FinalEncore（もももんが氏・物理モデルピアノ音源）</h4>' +
       '<ul class="small"><li>無料・任意支援。Windows / Mac 両対応（v1.3.4以降）、単体版 / VST3 / AU。作った音の商用・配信利用可、本体の再配布は不可。</li>' +
@@ -5363,1397 +5880,6 @@
     renderResearchDocs();
   }
 
-  /* =========================================================================
-     AUDIO-TO-CHORD PLAYER  (音源から自動解析 → ChordTube風 リアルタイム同期画面)
-     -------------------------------------------------------------------------
-     Pipeline (all local, zero network):
-       1. decodeAudioData (Web Audio) -> mono 16 kHz (box-filtered decimation)
-       2. STFT 4096 / hop 0.1 s (Hann) -> peak-picked spectrum with parabolic
-          interpolation -> per-note power (MIDI 33..96, ~55 Hz .. 2 kHz)
-       3. Harmonic suppression (ascending from low notes: subtract expected
-          overtones 2nd..8th harmonic) -> 12-dim chroma (C2..B6, floor + log +
-          L2 normalize) and bass chroma (A1..B3, ~55-250 Hz, raw energy)
-       4. 9 chord qualities x 12 roots (maj, m, 7, maj7, m7, m7b5, sus4, dim,
-          aug) cosine-template scores + N.C. state -> HMM/Viterbi smoothing
-          (stay bonus, change penalty 3.5) -> slash-bass candidate (inversion /
-          on-chord) from bass chroma -> consecutive-symbol segments
-          { start, end, symbol, confidence }
-       5. Key: Krumhansl-Schmuckler correlation on aggregate chroma
-       6. BPM: onset-envelope autocorrelation (approximate, shown as 推定)
-     Playback: Web Audio AudioBufferSourceNode only (no <audio> element, keeps
-     the Dynamic Island / single-AudioContext design), optional guide piano
-     overlay, loop, 0.5-1.25x speed, per-track volume.
-     YouTube sync panel is rendered ONLY on GitHub Pages / localhost (external
-     network allowed); the mini-app build never loads YouTube scripts.
-     ========================================================================= */
-  const AP_SR = 16000, AP_N = 4096, AP_HOP = 1600; // 0.1 s hop @ 16 kHz
-  const AP_HOP_SEC = 0.1;
-  const AP_MIDI_LO = 33, AP_MIDI_HI = 96;
-  const AP_HARM = [[12, 0.5], [19, 0.333], [24, 0.25], [28, 0.2], [31, 0.167], [34, 0.143], [36, 0.125], [38, 0.111]];
-  const AP_QUALITIES = [
-    { id: 'maj', label: 'メジャー', suffix: '', intervals: [0, 4, 7] },
-    { id: 'm', label: 'マイナー', suffix: 'm', intervals: [0, 3, 7] },
-    { id: '7', label: '7th', suffix: '7', intervals: [0, 4, 7, 10] },
-    { id: 'maj7', label: 'maj7', suffix: 'maj7', intervals: [0, 4, 7, 11] },
-    { id: 'm7', label: 'm7', suffix: 'm7', intervals: [0, 3, 7, 10] },
-    { id: 'm7b5', label: 'm7♭5', suffix: 'm7b5', intervals: [0, 3, 6, 10] },
-    { id: 'sus4', label: 'sus4', suffix: 'sus4', intervals: [0, 5, 7] },
-    { id: 'dim', label: 'dim', suffix: 'dim', intervals: [0, 3, 6] },
-    { id: 'aug', label: 'aug', suffix: 'aug', intervals: [0, 4, 8] }
-  ];
-  const AP_ROOT_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
-  const AP_KEY_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
-  const AP_YT_SCRIPT = 'https://www.youtube.com/iframe_api';
-
-  var _apFftCache = { n: 0 };
-  var _apTplCache = null;
-
-  function apYield() { return new Promise(function (resolve) { setTimeout(resolve, 0); }); }
-
-  /* ------------------------------------------------------------- FFT (radix-2) */
-  function apGetFft(n) {
-    if (_apFftCache.n === n) return _apFftCache;
-    var bits = Math.round(Math.log(n) / Math.LN2);
-    var rev = new Uint32Array(n);
-    for (var i = 0; i < n; i++) {
-      var x = i, r = 0;
-      for (var b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; }
-      rev[i] = r;
-    }
-    var cos = new Float32Array(n / 2), sin = new Float32Array(n / 2);
-    for (var k = 0; k < n / 2; k++) {
-      var ang = 2 * Math.PI * k / n;
-      cos[k] = Math.cos(ang); sin[k] = Math.sin(ang);
-    }
-    _apFftCache = { n: n, rev: rev, cos: cos, sin: sin };
-    return _apFftCache;
-  }
-  function apFftMag(re, im, fft, out) {
-    var n = fft.n, rev = fft.rev;
-    for (var i = 0; i < n; i++) {
-      var j = rev[i];
-      if (j > i) { var tr = re[i]; re[i] = re[j]; re[j] = tr; var ti = im[i]; im[i] = im[j]; im[j] = ti; }
-    }
-    for (var size = 2; size <= n; size <<= 1) {
-      var half = size >> 1, step = n / size;
-      for (var start = 0; start < n; start += size) {
-        for (var k = 0; k < half; k++) {
-          var kk = k * step;
-          var wr = fft.cos[kk], wi = -fft.sin[kk];
-          var a = start + k, b = a + half;
-          var xr = re[b] * wr - im[b] * wi;
-          var xi = re[b] * wi + im[b] * wr;
-          re[b] = re[a] - xr; im[b] = im[a] - xi;
-          re[a] += xr; im[a] += xi;
-        }
-      }
-    }
-    var halfN = n >> 1;
-    for (var m = 0; m <= halfN; m++) out[m] = Math.sqrt(re[m] * re[m] + im[m] * im[m]);
-    return out;
-  }
-
-  /* --------------------------- mono mixdown + box-filtered downsample to 16k */
-  function apDownsampleMono(audioBuffer, targetSr) {
-    var chs = audioBuffer.numberOfChannels || 1;
-    var len = audioBuffer.length;
-    var sr = audioBuffer.sampleRate || 44100;
-    var ratio = sr / targetSr;
-    var outLen = Math.max(1, Math.floor(len / ratio));
-    var out = new Float32Array(outLen);
-    var data = [];
-    for (var c = 0; c < chs; c++) data.push(audioBuffer.getChannelData(c));
-    for (var i = 0; i < outLen; i++) {
-      var a = Math.floor(i * ratio), b = Math.max(a + 1, Math.floor((i + 1) * ratio));
-      if (b > len) b = len;
-      var sum = 0, cnt = 0;
-      for (var k = a; k < b; k++) {
-        var v = 0;
-        for (var c2 = 0; c2 < chs; c2++) v += data[c2][k];
-        sum += v; cnt++;
-      }
-      out[i] = cnt ? sum / (cnt * chs) : 0;
-    }
-    return out;
-  }
-
-  /* -------------------------------------------------------- chord templates */
-  function apGetTemplates() {
-    if (_apTplCache) return _apTplCache;
-    var states = [], vecs = [];
-    for (var qi = 0; qi < AP_QUALITIES.length; qi++) {
-      var q = AP_QUALITIES[qi];
-      var nrm = Math.sqrt(q.intervals.length);
-      for (var r = 0; r < 12; r++) {
-        var vec = new Float32Array(12);
-        for (var k = 0; k < q.intervals.length; k++) vec[(r + q.intervals[k]) % 12] = 1 / nrm;
-        states.push({ root: r, qual: q, complex: q.intervals.length >= 4 });
-        vecs.push(vec);
-      }
-    }
-    _apTplCache = { states: states, vecs: vecs, nChord: states.length };
-    return _apTplCache;
-  }
-
-  function apEstimateKey(chroma, frameTot, silent, nFrames) {
-    var agg = new Float32Array(12);
-    for (var f = 0; f < nFrames; f++) {
-      if (silent[f]) continue;
-      var w = Math.sqrt(frameTot[f] || 0);
-      for (var pc = 0; pc < 12; pc++) agg[pc] += chroma[f * 12 + pc] * w;
-    }
-    var major = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-    var minor = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
-    function corr(profile, tonic) {
-      var meanA = 0, meanP = 0, i;
-      for (i = 0; i < 12; i++) { meanA += agg[i]; meanP += profile[(i - tonic + 12) % 12]; }
-      meanA /= 12; meanP /= 12;
-      var num = 0, da = 0, dp = 0;
-      for (i = 0; i < 12; i++) {
-        var a = agg[i] - meanA, pv = profile[(i - tonic + 12) % 12] - meanP;
-        num += a * pv; da += a * a; dp += pv * pv;
-      }
-      return (da > 0 && dp > 0) ? num / Math.sqrt(da * dp) : 0;
-    }
-    var best = { tonic: 0, mode: 'major', r: -2 };
-    for (var t = 0; t < 12; t++) {
-      var rmaj = corr(major, t), rmin = corr(minor, t);
-      if (rmaj > best.r) best = { tonic: t, mode: 'major', r: rmaj };
-      if (rmin > best.r) best = { tonic: t, mode: 'minor', r: rmin };
-    }
-    return {
-      key: AP_KEY_NAMES[best.tonic] + (best.mode === 'minor' ? 'm' : ''),
-      keyMode: best.mode, keyTonic: best.tonic, keyCorrelation: best.r
-    };
-  }
-
-  function apEstimateBpm(frameTot, nFrames, hopSec) {
-    if (nFrames < 12) return null;
-    var env = new Float32Array(nFrames);
-    var prev = Math.sqrt(frameTot[0] || 0);
-    for (var f = 0; f < nFrames; f++) {
-      var cur = Math.sqrt(frameTot[f] || 0);
-      env[f] = f === 0 ? 0 : Math.max(0, cur - prev);
-      prev = cur;
-    }
-    var mean = 0;
-    for (var i = 0; i < nFrames; i++) mean += env[i];
-    mean /= nFrames;
-    if (mean <= 1e-9) return null;
-    for (var i2 = 0; i2 < nFrames; i2++) env[i2] /= mean;
-    var maxLag = Math.min(45, nFrames - 2);
-    var ac = new Float32Array(maxLag + 2);
-    for (var lag = 1; lag <= maxLag + 1 && lag < nFrames; lag++) {
-      var s = 0, cnt = nFrames - lag;
-      for (var k = 0; k < cnt; k++) s += env[k] * env[k + lag];
-      ac[lag] = cnt > 0 ? s / cnt : 0;
-    }
-    function acAt(x) {
-      if (x < 1) return ac[1];
-      if (x >= maxLag + 1) return ac[maxLag + 1] || 0;
-      var i0 = Math.floor(x), fr = x - i0;
-      return ac[i0] * (1 - fr) + ac[i0 + 1] * fr;
-    }
-    var bestBpm = null, bestScore = 0;
-    for (var bpm = 60; bpm <= 180; bpm += 1) {
-      var period = 60 / (bpm * hopSec); // frames per beat
-      if (period > maxLag) continue;
-      var sc = 0;
-      for (var m = 1; m <= 4; m++) {
-        var x = period * m;
-        if (x > maxLag + 1) break;
-        sc += acAt(x) / m;
-      }
-      if (sc > bestScore) { bestScore = sc; bestBpm = bpm; }
-    }
-    if (!bestBpm || bestScore < 0.12) return null;
-    return bestBpm;
-  }
-
-  /* ---------------------------------------------------- finish: HMM + segments */
-  function apFinishAnalysis(duration, nFrames, nNotes, noteE, frameTot, onProgress) {
-    if (onProgress) onProgress(72, '高調波除去・クロマ抽出中…');
-    var f, k, i0;
-    var total = nFrames * nNotes;
-    for (i0 = 0; i0 < total; i0++) noteE[i0] = Math.sqrt(noteE[i0]);
-
-    // silence / low-energy reference (90th percentile)
-    var sortedTot = Array.prototype.slice.call(frameTot).sort(function (a, b) { return a - b; });
-    var ref = sortedTot[Math.floor(sortedTot.length * 0.9)] || 1e-9;
-    var silent = new Uint8Array(nFrames);
-    for (f = 0; f < nFrames; f++) silent[f] = frameTot[f] < Math.max(1e-12, ref * 0.002) ? 1 : 0;
-
-    // harmonic suppression (ascending notes, raw energies as source)
-    var corr = new Float32Array(total);
-    for (f = 0; f < nFrames; f++) {
-      var base = f * nNotes;
-      for (k = 0; k < nNotes; k++) {
-        var leak = 0;
-        for (var h = 0; h < AP_HARM.length; h++) {
-          var sk = k - AP_HARM[h][0];
-          if (sk >= 0) leak += AP_HARM[h][1] * noteE[base + sk];
-        }
-        var val = noteE[base + k] - leak;
-        corr[base + k] = val > 0 ? val : 0;
-      }
-    }
-
-    // 12-dim chroma + raw bass chroma
-    var chroma = new Float32Array(nFrames * 12);
-    var bassRaw = new Float32Array(nFrames * 12);
-    var chromaRawTot = new Float32Array(nFrames);
-    for (f = 0; f < nFrames; f++) {
-      var b = f * nNotes;
-      for (k = 0; k < nNotes; k++) {
-        var mn = AP_MIDI_LO + k, pc = mn % 12, e = corr[b + k];
-        if (mn >= 36 && mn <= 95) { chroma[f * 12 + pc] += e; chromaRawTot[f] += e; }
-        if (mn >= 33 && mn <= 59) { bassRaw[f * 12 + pc] += e; }
-      }
-      var mx = 0;
-      for (var p = 0; p < 12; p++) if (chroma[f * 12 + p] > mx) mx = chroma[f * 12 + p];
-      var nrm = 0;
-      for (var p2 = 0; p2 < 12; p2++) {
-        var v = chroma[f * 12 + p2] - mx * 0.12;
-        if (v < 0) v = 0;
-        v = Math.log(1 + 3 * v);
-        chroma[f * 12 + p2] = v;
-        nrm += v * v;
-      }
-      nrm = Math.sqrt(nrm) || 1;
-      for (var p3 = 0; p3 < 12; p3++) chroma[f * 12 + p3] /= nrm;
-    }
-
-    // emissions
-    var MS = apGetTemplates();
-    var states = MS.states, vecs = MS.vecs, nChord = MS.nChord, nStates = nChord + 1;
-    var TEMP = 9.0, COMPLEX_PEN = 0.02, CHORD_PEN = 3.5, NC_EMIT = 0.24 * TEMP;
-    var em = new Float32Array(nFrames * nStates);
-    var frameConf = new Float32Array(nFrames);
-    for (f = 0; f < nFrames; f++) {
-      var eBase = f * nStates;
-      if (silent[f]) {
-        for (var s0 = 0; s0 < nChord; s0++) em[eBase + s0] = -1.5 * TEMP;
-        em[eBase + nChord] = 0.9 * TEMP;
-        frameConf[f] = 0;
-        continue;
-      }
-      var cBase = f * 12;
-      var topSim = 0;
-      for (var s = 0; s < nChord; s++) {
-        var tvec = vecs[s], dot = 0;
-        for (var p4 = 0; p4 < 12; p4++) dot += chroma[cBase + p4] * tvec[p4];
-        if (states[s].complex) dot -= COMPLEX_PEN;
-        em[eBase + s] = dot * TEMP;
-        if (dot > topSim) topSim = dot;
-      }
-      em[eBase + nChord] = NC_EMIT;
-      var cf = (topSim - 0.5) / 0.5;
-      frameConf[f] = cf < 0 ? 0 : (cf > 1 ? 1 : cf);
-    }
-
-    // Viterbi smoothing
-    var dp = new Float32Array(nStates), ndp = new Float32Array(nStates);
-    var back = new Int16Array(nFrames * nStates);
-    for (var s1 = 0; s1 < nStates; s1++) dp[s1] = em[s1];
-    for (f = 1; f < nFrames; f++) {
-      var bestPrev = 0, bestVal = dp[0];
-      for (var s2 = 1; s2 < nStates; s2++) if (dp[s2] > bestVal) { bestVal = dp[s2]; bestPrev = s2; }
-      var eB = f * nStates;
-      for (var s3 = 0; s3 < nStates; s3++) {
-        var stay = dp[s3], usePrev = s3, valP = stay;
-        if (bestPrev !== s3) {
-          var chg = bestVal - CHORD_PEN;
-          if (chg > valP) { valP = chg; usePrev = bestPrev; }
-        }
-        ndp[s3] = valP + em[eB + s3];
-        back[eB + s3] = usePrev;
-      }
-      var tmp = dp; dp = ndp; ndp = tmp;
-    }
-    var path = new Int16Array(nFrames);
-    var argBest = 0, argVal = dp[0];
-    for (var s4 = 1; s4 < nStates; s4++) if (dp[s4] > argVal) { argVal = dp[s4]; argBest = s4; }
-    path[nFrames - 1] = argBest;
-    for (f = nFrames - 1; f > 0; f--) path[f - 1] = back[f * nStates + path[f]];
-
-    // per-frame symbol (with slash-bass candidate from bass chroma)
-    var syms = new Array(nFrames);
-    var confs = new Float32Array(nFrames);
-    for (f = 0; f < nFrames; f++) {
-      var st = path[f];
-      if (st >= nChord) { syms[f] = 'N.C.'; confs[f] = 0; continue; }
-      var state = states[st];
-      var r = state.root, q = state.qual;
-      var br = f * 12;
-      var tot = 0, top1 = -1, topIdx = -1, top2 = -1;
-      for (var p5 = 0; p5 < 12; p5++) {
-        var bv = bassRaw[br + p5];
-        tot += bv;
-        if (bv > top1) { top2 = top1; top1 = bv; topIdx = p5; }
-        else if (bv > top2) { top2 = bv; }
-      }
-      var share = tot > 0 ? top1 / tot : 0;
-      var share2 = tot > 0 ? top2 / tot : 0;
-      var strong = share > 0.38 && share > share2 * 1.5 && top1 > 0.04 * chromaRawTot[f];
-      var sym = AP_ROOT_NAMES[r] + q.suffix;
-      if (q.id !== 'aug' && strong && topIdx !== r && topIdx >= 0) {
-        var ct = false;
-        for (var ii = 0; ii < q.intervals.length; ii++) if ((r + q.intervals[ii]) % 12 === topIdx) ct = true;
-        if (ct && top1 > bassRaw[br + r] * 1.35) sym += '/' + AP_ROOT_NAMES[topIdx];
-        else if (!ct && top1 > bassRaw[br + r] * 2.5) sym += '/' + AP_ROOT_NAMES[topIdx];
-      }
-      syms[f] = sym;
-      confs[f] = frameConf[f];
-    }
-
-    if (onProgress) onProgress(84, 'キー・テンポを推定中…');
-    var keyInfo = apEstimateKey(chroma, frameTot, silent, nFrames);
-    var bpm = apEstimateBpm(frameTot, nFrames, AP_HOP_SEC);
-
-    // merge consecutive identical symbols -> segments
-    var raw = [], cur = null;
-    for (f = 0; f < nFrames; f++) {
-      var sy = syms[f], cf2 = confs[f];
-      if (cur && cur.symbol === sy) {
-        cur.end = (f + 1) * AP_HOP_SEC; cur.confSum += cf2; cur.n++;
-      } else {
-        if (cur) raw.push(cur);
-        cur = { start: f * AP_HOP_SEC, end: (f + 1) * AP_HOP_SEC, symbol: sy, confSum: cf2, n: 1 };
-      }
-    }
-    if (cur) raw.push(cur);
-    if (raw.length) { raw[0].start = 0; raw[raw.length - 1].end = duration; }
-    var cleaned = [];
-    for (var ri = 0; ri < raw.length; ri++) {
-      var sg = raw[ri];
-      var last = cleaned.length ? cleaned[cleaned.length - 1] : null;
-      if (last && ((sg.end - sg.start) < 0.2 - 1e-9 || last.symbol === sg.symbol)) {
-        last.end = sg.end; last.confSum += sg.confSum; last.n += sg.n;
-      } else {
-        cleaned.push(sg);
-      }
-    }
-    var segments = [];
-    var confWeighted = 0, totalDur = 0;
-    for (var ci = 0; ci < cleaned.length; ci++) {
-      var cs = cleaned[ci];
-      var start = ci === 0 ? 0 : segments[ci - 1].end;
-      var end = ci === cleaned.length - 1 ? duration : cs.end;
-      var cAvg = cs.confSum / Math.max(1, cs.n);
-      segments.push({
-        start: Math.round(start * 1000) / 1000,
-        end: Math.round(end * 1000) / 1000,
-        symbol: cs.symbol,
-        confidence: Math.round(cAvg * 100) / 100,
-        origSymbol: cs.symbol,
-        fixed: false
-      });
-      if (cs.symbol !== 'N.C.') { confWeighted += cAvg * (end - start); totalDur += (end - start); }
-    }
-    if (onProgress) onProgress(96, 'コード区間をまとめています…');
-    return {
-      segments: segments,
-      key: keyInfo.key, keyMode: keyInfo.keyMode, keyTonic: keyInfo.keyTonic, keyCorrelation: keyInfo.keyCorrelation,
-      bpm: bpm, duration: duration, frames: nFrames,
-      overallConfidence: totalDur > 0 ? Math.round((confWeighted / totalDur) * 100) / 100 : 0
-    };
-  }
-
-  function apAnalyzeAudioBufferAsync(audioBuffer, onProgress) {
-    return new Promise(function (resolve, reject) {
-      try {
-        var sr = AP_SR, N = AP_N, hop = AP_HOP;
-        if (onProgress) onProgress(8, 'モノラル化・リサンプリング中…');
-        var samples = apDownsampleMono(audioBuffer, sr);
-        var duration = audioBuffer.duration || (samples.length / sr);
-        var win = new Float32Array(N);
-        for (var wi = 0; wi < N; wi++) win[wi] = 0.5 - 0.5 * Math.cos(2 * Math.PI * wi / (N - 1));
-        var fft = apGetFft(N);
-        var magBuf = new Float32Array((N >> 1) + 1);
-        var re = new Float32Array(N), im = new Float32Array(N);
-        var nFrames = Math.max(1, 1 + Math.floor(Math.max(0, samples.length - N) / hop));
-        var nNotes = AP_MIDI_HI - AP_MIDI_LO + 1;
-        var noteE = new Float32Array(nFrames * nNotes);
-        var frameTot = new Float32Array(nFrames);
-        var nextFrame = 0;
-        var CHUNK = 24;
-        function framePass() {
-          try {
-            var until = Math.min(nFrames, nextFrame + CHUNK);
-            for (var f = nextFrame; f < until; f++) {
-              var off = f * hop;
-              for (var i = 0; i < N; i++) {
-                var idx = off + i;
-                re[i] = (idx < samples.length ? samples[idx] : 0) * win[i];
-                im[i] = 0;
-              }
-              apFftMag(re, im, fft, magBuf);
-              var tot = 0, halfN = N >> 1;
-              for (var b = 1; b < halfN; b++) tot += magBuf[b] * magBuf[b];
-              frameTot[f] = tot;
-              var baseN = f * nNotes;
-              var maxB = magBuf.length - 1;
-              for (var b2 = 1; b2 < maxB; b2++) {
-                var mb = magBuf[b2];
-                if (mb > magBuf[b2 - 1] && mb >= magBuf[b2 + 1] && mb > 1e-6) {
-                  var a0 = magBuf[b2 - 1], c0 = magBuf[b2 + 1];
-                  var den = a0 - 2 * mb + c0;
-                  var pr = Math.abs(den) > 1e-12 ? 0.5 * (a0 - c0) / den : 0;
-                  if (pr < -0.5) pr = -0.5; else if (pr > 0.5) pr = 0.5;
-                  var freq = (b2 + pr) * sr / N;
-                  if (freq < 50 || freq > 4200) continue;
-                  var midi = 69 + 12 * Math.log(freq / 440) / Math.LN2;
-                  var nn = Math.round(midi);
-                  if (nn >= AP_MIDI_LO && nn <= AP_MIDI_HI && Math.abs(midi - nn) < 0.42) {
-                    var amp = mb - 0.25 * (a0 - c0) * pr;
-                    if (amp > 0) noteE[baseN + (nn - AP_MIDI_LO)] += amp * amp;
-                  }
-                }
-              }
-            }
-            nextFrame = until;
-            if (onProgress) onProgress(12 + Math.round(58 * nextFrame / nFrames), 'コードを解析中…');
-            if (nextFrame < nFrames) setTimeout(framePass, 0);
-            else {
-              try { resolve(apFinishAnalysis(duration, nFrames, nNotes, noteE, frameTot, onProgress)); }
-              catch (errF) { reject(errF); }
-            }
-          } catch (errChunk) { reject(errChunk); }
-        }
-        framePass();
-      } catch (err) { reject(err); }
-    });
-  }
-
-  /* ------------------------------------------------- built-in demo audio (WAV) */
-  function apEncodeWav16(samples, sr) {
-    var n = samples.length;
-    var buf = new ArrayBuffer(44 + n * 2);
-    var dv = new DataView(buf);
-    function putStr(off, s) { for (var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
-    putStr(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); putStr(8, 'WAVE'); putStr(12, 'fmt ');
-    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
-    putStr(36, 'data'); dv.setUint32(40, n * 2, true);
-    for (var i = 0; i < n; i++) {
-      var v = samples[i];
-      if (v > 1) v = 1; else if (v < -1) v = -1;
-      dv.setInt16(44 + i * 2, v < 0 ? Math.round(v * 32768) : Math.round(v * 32767), true);
-    }
-    return buf;
-  }
-  function apBuildDemoWavBytes() {
-    // 王道進行 IVmaj7 - V7 - iiim7 - vim7 in C major: Fmaj7 - G7 - Em7 - Am7
-    var sr = 16000, chordDur = 2.0, decay = 0.9;
-    var roots = [5, 7, 4, 9];
-    var quals = [AP_QUALITIES[3], AP_QUALITIES[2], AP_QUALITIES[4], AP_QUALITIES[4]];
-    var nPer = Math.round(sr * chordDur);
-    var total = nPer * roots.length;
-    var samples = new Float32Array(total);
-    var peak = 0;
-    for (var ci = 0; ci < roots.length; ci++) {
-      var rootPc = roots[ci], ivs = quals[ci].intervals;
-      var midis = [(3 + 1) * 12 + rootPc];
-      var base = (4 + 1) * 12 + rootPc;
-      for (var k = 1; k < ivs.length; k++) midis.push(base + ivs[k]);
-      var mix = new Float32Array(nPer);
-      for (var mi = 0; mi < midis.length; mi++) {
-        var freq = 440 * Math.pow(2, (midis[mi] - 69) / 12);
-        var phase = 0.7 * mi + 1.1 * ci;
-        var parts = [];
-        for (var h = 1; h <= 8; h++) {
-          if (freq * h > sr * 0.45) break;
-          parts.push({ w: 2 * Math.PI * freq * h / sr, amp: 1 / Math.pow(h, 1.45), ph: phase * h });
-        }
-        for (var n = 0; n < nPer; n++) {
-          var t = n / sr;
-          var env = (0.35 + 0.65 * Math.exp(-t * decay)) * (1 - Math.exp(-t * 120));
-          var sig = 0;
-          for (var pi = 0; pi < parts.length; pi++) {
-            var pt = parts[pi];
-            sig += pt.amp * Math.sin(pt.w * n + pt.ph);
-          }
-          mix[n] += sig * env;
-        }
-      }
-      var relN = Math.round(0.08 * sr);
-      for (var rr = 0; rr < relN; rr++) mix[nPer - 1 - rr] *= rr / relN;
-      for (var q = 0; q < nPer; q++) {
-        var v = mix[q];
-        samples[ci * nPer + q] = v;
-        if (Math.abs(v) > peak) peak = Math.abs(v);
-      }
-    }
-    var norm = peak > 1e-9 ? 0.8 / peak : 1;
-    for (var i = 0; i < total; i++) samples[i] *= norm;
-    return apEncodeWav16(samples, sr);
-  }
-
-  /* ------------------------------------------------------------ helpers/misc */
-  function apFormatTime(sec) {
-    sec = Math.max(0, Number(sec) || 0);
-    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-    return m + ':' + (s < 10 ? '0' : '') + s;
-  }
-  function apFormatShortTime(sec) {
-    sec = Math.max(0, Number(sec) || 0);
-    if ((apState.duration || 0) < 60) return sec.toFixed(1) + 's';
-    return apFormatTime(sec);
-  }
-  function apGenId(str) {
-    var h = 5381;
-    str = String(str || '');
-    for (var i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
-    return h.toString(36);
-  }
-  function apReadArrayBuffer(file) {
-    if (file && typeof file.arrayBuffer === 'function') return file.arrayBuffer();
-    return new Promise(function (resolve, reject) {
-      try {
-        var fr = new FileReader();
-        fr.onload = function () { resolve(fr.result); };
-        fr.onerror = function () { reject(fr.error || new Error('ファイルを読み込めませんでした')); };
-        fr.readAsArrayBuffer(file);
-      } catch (e) { reject(e); }
-    });
-  }
-
-  /* ------------------------------------------------------------- player state */
-  var apState = {
-    phase: 'idle', runToken: 0, renderedKey: '',
-    fileName: '', fileId: '', isDemo: false, duration: 0, buffer: null,
-    segments: [], analysis: null, fixes: {},
-    activeIdx: -1, selectedIdx: -1,
-    playing: false, currentTime: 0, rate: 1, loop: false, volume: 0.9, guideOn: false, seeking: false,
-    sourceNode: null, gainNode: null, playCtx: null, startCtxTime: 0, startOffset: 0,
-    tickTimer: 0, progress: 0, progressLabel: '', error: '',
-    yt: { player: null, ready: false, videoId: '', autoSync: true, apiRequested: false }
-  };
-  var apFixState = null;
-
-  /* ---------------------------------------------------- file -> decode -> analyze */
-  function apSilenceAudioGuide() {
-    try { if (A.stopTaggedVoices) A.stopTaggedVoices('audioGuide', 80); } catch (e) {}
-  }
-  function apStopSource() {
-    var src = apState.sourceNode;
-    apState.sourceNode = null;
-    if (!src) return;
-    try { src.onended = null; } catch (e) {}
-    try { src.stop(); } catch (e2) {}
-    try { src.disconnect(); } catch (e3) {}
-  }
-  function apStopTicker() { if (apState.tickTimer) { clearInterval(apState.tickTimer); apState.tickTimer = 0; } }
-  function apStartTicker() { apStopTicker(); apState.tickTimer = setInterval(apTick, 50); }
-
-  function apCurrentTime() {
-    if (!apState.playing || !apState.playCtx) return apState.currentTime;
-    var elapsed = Math.max(0, apState.playCtx.currentTime - apState.startCtxTime);
-    var t = apState.startOffset + elapsed * apState.rate;
-    var dur = apState.duration || 0;
-    if (dur > 0 && apState.loop) t = t % dur;
-    else if (dur > 0 && t > dur) t = dur;
-    return t;
-  }
-  function apIdxAtTime(t) {
-    var segs = apState.segments;
-    if (!segs.length) return -1;
-    for (var i = 0; i < segs.length; i++) {
-      if (t >= segs[i].start && t < segs[i].end) return i;
-    }
-    if (t >= segs[segs.length - 1].end - 1e-6) return segs.length - 1;
-    return 0;
-  }
-
-  function apApplyAnalysis(analysis) {
-    var segs = (analysis.segments || []).map(function (s, i) {
-      return { start: s.start, end: s.end, symbol: s.symbol, confidence: s.confidence, origSymbol: s.symbol, fixed: false, index: i };
-    });
-    var fixes = apState.fixes || {};
-    Object.keys(fixes).forEach(function (k) {
-      var i = parseInt(k, 10);
-      if (!isNaN(i) && segs[i] && typeof fixes[k] === 'string' && fixes[k]) {
-        segs[i].symbol = fixes[k];
-        segs[i].fixed = fixes[k] !== segs[i].origSymbol;
-      }
-    });
-    apState.segments = segs;
-    apState.analysis = {
-      key: analysis.key, keyMode: analysis.keyMode, keyCorrelation: analysis.keyCorrelation,
-      bpm: analysis.bpm, overallConfidence: analysis.overallConfidence, frames: analysis.frames
-    };
-    apState.currentTime = 0;
-    apState.selectedIdx = -1;
-    apState.activeIdx = -1;
-  }
-
-  function apStartFile(file, opts) {
-    opts = opts || {};
-    if (!file) return;
-    var token = ++apState.runToken;
-    apPause();
-    apStopSource();
-    apSilenceAudioGuide();
-    apState.phase = 'analyzing';
-    apState.renderedKey = '';
-    apState.fileName = opts.name || file.name || '音源';
-    apState.isDemo = !!opts.demo;
-    apState.progress = 0; apState.progressLabel = 'ファイルを読み込み中…'; apState.error = '';
-    apState.buffer = null; apState.duration = 0; apState.segments = []; apState.analysis = null;
-    apState.fixes = {}; apState.fileId = ''; apState.selectedIdx = -1; apState.activeIdx = -1;
-    apState.currentTime = 0; apState.playing = false; apState.seeking = false;
-    closeModal();
-    showTab('audio', { force: true });
-    renderAudioScreen();
-    apReadArrayBuffer(file).then(function (ab) {
-      if (token !== apState.runToken) return null;
-      apState.progress = 4; apState.progressLabel = '音声をデコード中…'; apUpdateAnalyzingUI();
-      return A.decodeAudioData(ab).then(function (buf) {
-        if (token !== apState.runToken) return null;
-        return buf;
-      });
-    }).then(function (buf) {
-      if (!buf || token !== apState.runToken) return null;
-      apState.buffer = buf;
-      apState.duration = buf.duration;
-      var seed = (opts.demo ? 'demo-fmaj7-g7-em7-am7' : (opts.name || file.name || 'audio')) + '|' + Number(buf.duration).toFixed(2) + '|' + buf.length + '|' + (buf.sampleRate || 0);
-      apState.fileId = 'a' + apGenId(seed);
-      var saved = lsGet(STORAGE.audioFixes(apState.fileId), null);
-      apState.fixes = (saved && typeof saved === 'object') ? saved : {};
-      return apAnalyzeAudioBufferAsync(buf, function (pct, label) {
-        if (token !== apState.runToken) return;
-        apState.progress = clamp(pct, 0, 99);
-        apState.progressLabel = label;
-        apUpdateAnalyzingUI();
-      });
-    }).then(function (analysis) {
-      if (!analysis || token !== apState.runToken) return;
-      apApplyAnalysis(analysis);
-      apState.progress = 100; apState.progressLabel = '完了';
-      apState.phase = 'ready'; apState.renderedKey = '';
-      renderAudioScreen();
-      var nFix = Object.keys(apState.fixes || {}).length;
-      showToast('コード解析が完了しました（' + apState.segments.length + '区間' + (nFix ? '・手直し' + nFix + '件を反映' : '') + '）', 'success');
-    }).catch(function (err) {
-      if (token !== apState.runToken) return;
-      apState.phase = 'error';
-      var msg = (err && err.message) ? err.message : String(err || '');
-      if (/decode/i.test(msg)) msg = 'この音源ファイルを読み込めませんでした。MP3 / WAV / M4A のファイルか確認してください。';
-      else if (!A.hasWebAudio()) msg = 'この端末では Web Audio が利用できないため、音源解析を実行できません。';
-      apState.error = msg || '音源を解析できませんでした。';
-      renderAudioScreen();
-    });
-  }
-
-  function apDemo() {
-    try { A.unlock(); } catch (e0) {}
-    try {
-      var bytes = apBuildDemoWavBytes();
-      var blob;
-      try { blob = new File([bytes], 'demo-Fmaj7-G7-Em7-Am7.wav', { type: 'audio/wav' }); }
-      catch (eF) {
-        blob = new Blob([bytes], { type: 'audio/wav' });
-        try { Object.defineProperty(blob, 'name', { value: 'demo-Fmaj7-G7-Em7-Am7.wav' }); } catch (e2) {}
-      }
-      apStartFile(blob, { demo: true, name: 'デモ音源（Fmaj7 - G7 - Em7 - Am7）' });
-    } catch (e) {
-      showToast('デモ音源を作れませんでした', 'error', String(e && e.message || e));
-    }
-  }
-
-  /* --------------------------------------------------------------- HTML views */
-  function apAnalyzingHTML() {
-    var pct = clamp(Math.round(apState.progress || 0), 0, 99);
-    return '<div class="ap-analyzing card" id="apAnalyzing" role="status" aria-live="polite">' +
-      '<div class="ap-an-spin" aria-hidden="true"></div>' +
-      '<h2>音源を解析中…</h2>' +
-      '<p class="small muted ap-an-file">「' + escapeHtml(apState.fileName) + '」からコードを自動で判定しています。そのまま少しお待ちください。</p>' +
-      '<div class="ap-progress" id="apProgressBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div class="ap-progress-fill" id="apProgressFill" style="width:' + pct + '%"></div></div>' +
-      '<div class="row-between small"><span id="apProgressLabel">' + escapeHtml(apState.progressLabel || '準備中…') + '</span><strong id="apProgressPct">' + pct + '%</strong></div>' +
-      '<p class="tiny muted ap-privacy-line">🔒 解析はすべてこの端末の中で行っています（外部サーバー送信ゼロ）。</p>' +
-      '<button type="button" class="btn ghost sm" data-act="ap-exit">キャンセルして戻る</button>' +
-      '</div>';
-  }
-  function apErrorHTML() {
-    return '<div class="ap-analyzing ap-error card" role="alert">' +
-      '<h2>音源を解析できませんでした</h2>' +
-      '<p class="small">' + escapeHtml(apState.error || '音源ファイルを読み込めませんでした。') + '</p>' +
-      '<p class="tiny muted">MP3 / WAV / M4A の一般的な音源ファイルでお試しください。ファイルは端末内だけで処理され、外部には送信されません。</p>' +
-      '<div class="ap-err-actions"><button type="button" class="btn primary sm" data-act="ap-exit">楽曲・進行へ戻る</button>' +
-      '<button type="button" class="btn tonal sm" data-act="ap-demo">▶ デモ音源で試す</button></div>' +
-      '</div>';
-  }
-  function apRibbonHTML() {
-    var html = '';
-    apState.segments.forEach(function (seg, i) {
-      var dur = Math.max(0.2, seg.end - seg.start);
-      var flex = Math.max(0.5, Math.min(4, dur));
-      var cls = 'ap-chip' + (seg.symbol === 'N.C.' ? ' nc' : '') + (seg.fixed ? ' fixed' : '');
-      html += '<button type="button" role="listitem" class="' + cls + '" data-act="ap-chip" data-idx="' + i + '" style="flex:' + flex.toFixed(2) + ' 0 0" aria-label="' + escapeAttr(seg.symbol + ' ' + apFormatTime(seg.start) + ' へ移動') + '">' +
-        '<span class="ap-chip-sym">' + (seg.symbol === 'N.C.' ? 'N.C.' : renderColoredChord(seg.symbol)) + '</span>' +
-        '<span class="ap-chip-meta">' + escapeHtml(apFormatShortTime(seg.start)) + (seg.fixed ? ' ✎' : '') + '</span></button>';
-    });
-    return html;
-  }
-  function apDetailHTML(idx) {
-    var seg = apState.segments[idx];
-    if (!seg) return '<p class="muted small">コードがありません。</p>';
-    var a = apState.analysis || {};
-    var keyStr = a.key || 'C';
-    var parsed = null;
-    if (seg.symbol !== 'N.C.') {
-      try { parsed = T.parseChord(seg.symbol); } catch (e) { parsed = null; }
-    }
-    if (!parsed || parsed.isNoChord || !parsed.supported) {
-      return '<div class="apd-head"><div class="apd-title"><span class="apd-kicker tiny muted">現在のコード詳細 ・ ' + escapeHtml(apFormatTime(seg.start)) + '〜' + escapeHtml(apFormatTime(seg.end)) + '</span>' +
-        '<div class="apd-sym-row"><h2 class="apd-sym" id="apDetailSym"><span class="ap-nc">N.C.</span></h2><span class="badge soft">コードなし（休符・ブレイク）</span>' + (seg.fixed ? '<span class="badge ap-fixed">✎ 手直し済み</span>' : '') + '</div>' +
-        '<p class="small muted">この区間は無音、またはコードとして判定できません。正しいコードに直すこともできます。</p></div>' +
-        '<div class="apd-actions"><button type="button" class="btn ghost sm ap-edit-btn" data-act="ap-edit-current">✎ コードを直す</button></div></div>';
-    }
-    var analysis = T.analyzeChord(parsed, keyStr);
-    var fingering = null;
-    try { fingering = D.getGuitarFingering(parsed); } catch (eG) {}
-    var kbHands = state.settings.keyboardHands === 'both' ? 'both' : 'right';
-    var fnShort = analysis.function === 'S' ? 'SD' : analysis.function;
-    var fnClass = analysis.diatonic ? ('fn-' + (analysis.function || 'x')) : 'fn-x';
-    var fnTxt = analysis.diatonic ? ((fnShort || '—') + ' ・ ' + (analysis.romanDisplay || analysis.roman || '')) : '非ダイアトニック';
-    var fnTitle = analysis.diatonic ? analysis.functionLabel : 'ダイアトニック外（借用和音・セカンダリードミナントなど）';
-    var notesHtml = '';
-    parsed.tones.forEach(function (t) {
-      notesHtml += '<span class="note-chip role-' + t.group + '"><i class="role-dot role-' + t.group + '"></i><strong>' + escapeHtml(t.note) + '</strong><small>' + escapeHtml(t.role === 'root' ? 'R・ルート' : t.label) + '</small></span>';
-    });
-    if (parsed.bass) notesHtml += '<span class="note-chip bass-chip"><i class="role-dot bass" style="--ct-color:var(--ct-pc-' + (parsed.bassPc != null ? parsed.bassPc : 9) + ')"></i><strong>' + escapeHtml(parsed.bass) + '</strong><small>ベース</small></span>';
-    var h = '';
-    h += '<div class="apd-head"><div class="apd-title">' +
-      '<span class="apd-kicker tiny muted">現在のコード詳細 ・ ' + escapeHtml(apFormatTime(seg.start)) + '〜' + escapeHtml(apFormatTime(seg.end)) + '</span>' +
-      '<div class="apd-sym-row"><h2 class="apd-sym" id="apDetailSym">' + renderColoredChord(parsed.display) + '</h2>' +
-      '<span class="badge tonal">' + escapeHtml(parsed.label) + '</span>' +
-      '<span class="badge ap-fn ' + fnClass + '" title="' + escapeAttr(fnTitle) + '">' + escapeHtml(fnTxt) + '</span>' +
-      (seg.fixed ? '<span class="badge ap-fixed">✎ 手直し済み</span>' : '') + '</div>' +
-      '<p class="small muted apd-func">' + escapeHtml(analysis.categoryLabel) + ' ・ ' + escapeHtml(analysis.functionLabel) + (analysis.diatonic && analysis.degree ? ' ・ 度数 ' + analysis.degree : '') + ' ・ 確信度 ' + Math.round((seg.confidence || 0) * 100) + '%</p>' +
-      '</div>' +
-      '<div class="apd-actions">' +
-      '<button type="button" class="btn tonal sm" data-act="ap-try-chord">' + svgIcon('sound') + 'このコードだけ試聴</button>' +
-      '<button type="button" class="btn ghost sm" data-act="ap-open-detail" data-chord="' + escapeAttr(parsed.display) + '">詳細を開く</button>' +
-      '<button type="button" class="btn ghost sm" data-act="ap-practice-chord" data-chord="' + escapeAttr(parsed.display) + '">🎯 練習モードで特訓</button>' +
-      '<button type="button" class="btn ghost sm ap-edit-btn" data-act="ap-edit-current">✎ コードを直す</button>' +
-      '</div></div>';
-    h += '<div class="apd-notes">' + notesHtml + '</div>' + legendHTML();
-    h += '<div class="detail-grid apd-grid">';
-    h += '<div class="detail-card instrument-card apd-card">' +
-      '<div class="row-between apd-card-head"><h3>鍵盤ガイド</h3>' +
-      '<div class="seg small kb-hands-seg" role="tablist" aria-label="鍵盤ガイドの手の表示切替">' +
-      '<button type="button" class="' + (kbHands === 'right' ? 'active' : '') + '" data-act="ap-hands" data-hands="right" role="tab" aria-selected="' + (kbHands === 'right') + '">右手だけ</button>' +
-      '<button type="button" class="' + (kbHands === 'both' ? 'active' : '') + '" data-act="ap-hands" data-hands="both" role="tab" aria-selected="' + (kbHands === 'both') + '">両手で</button></div></div>' +
-      (kbHands === 'both' ? '<p class="tiny muted apd-octnote">左手 C3〜B3 ・ 右手 C4〜B5（指番号 1＝親指〜5＝小指）</p>' : '<p class="tiny muted apd-octnote">C' + state.settings.octave + ' 〜 B' + (state.settings.octave + 1) + '（2オクターブ・指番号 1＝親指〜5＝小指）</p>') +
-      keyboardGuideHTML(parsed, { octave: state.settings.octave, hands: kbHands }) +
-      '<p class="tiny muted">鍵盤をタップすると単音が鳴ります。</p></div>';
-    h += '<div class="detail-card apd-card apd-guitar-card"><div class="apd-card-head"><h3>ギターフォーム</h3></div>';
-    if (fingering) h += '<div class="guitar-view apd-guitar-view">' + chordDiagramSVG(parsed, fingering) + '</div><p class="tiny muted">' + (fingering.source === 'curated' ? '定番フォーム。' : '自動生成フォーム。') + '点をタップすると発音します。</p>';
-    else h += '<p class="muted small">このコードのギター・フォームは自動生成できませんでした。</p>';
-    h += '</div></div>';
-    h += '<p class="tiny muted apd-tip">※ コードの機能（T / SD / D）は推定キー ' + escapeHtml(keyStr) + ' をもとにした目安です。前後の進行で変わります。</p>';
-    return h;
-  }
-  function apYtPanelHTML() {
-    if (!apIsExternalAllowed()) return '';
-    return '<details class="ap-yt card" id="apYtPanel">' +
-      '<summary>▶ YouTube動画と一緒に再生（任意）</summary>' +
-      '<div class="ap-yt-body">' +
-      '<p class="small muted">YouTubeの動画URLを貼ると、解析したコード表示のまま動画と再生位置を合わせられます（対応：watch?v= / youtu.be / shorts / live / embed の5形式）。動画はミュートで同期するので、音はこの音源から鳴ります。</p>' +
-      '<div class="ap-yt-row"><input id="apYtUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." aria-label="YouTubeの動画URL" autocomplete="off">' +
-      '<button type="button" class="btn primary sm" data-act="ap-yt-load">動画を読み込む</button></div>' +
-      '<p class="tiny ap-yt-status" id="apYtStatus" role="status"></p>' +
-      '<div id="apYtPlayerWrap" class="hidden"><div id="apYtPlayer"></div></div>' +
-      '<div class="ap-yt-sync" id="apYtSyncRow">' +
-      '<button type="button" class="btn tonal sm" data-act="ap-yt-sync-to-local">今の位置を動画に合わせる</button>' +
-      '<button type="button" class="btn ghost sm" data-act="ap-yt-sync-from">動画の位置を音源に合わせる</button>' +
-      '<button type="button" class="btn sm toggle active" id="apYtAutoBtn" data-act="ap-yt-auto-toggle" aria-pressed="true">再生開始で自動同期</button>' +
-      '</div></div></details>';
-  }
-  function apPlayerHTML() {
-    var a = apState.analysis || {};
-    var keyLabel = a.key ? (a.key + (a.keyMode === 'minor' ? ' マイナー' : ' メジャー')) : '—';
-    var bpmTxt = a.bpm ? ('推定 ' + a.bpm + ' BPM') : 'BPM 推定なし';
-    var sub = 'Key ' + keyLabel + ' ・ ' + bpmTxt + ' ・ ' + apFormatTime(apState.duration) + ' ・ ' + apState.segments.length + '区間' + (apState.isDemo ? ' ・ デモ音源' : '');
-    var maxMs = Math.round((apState.duration || 0) * 1000);
-    var volPct = Math.round((apState.volume != null ? apState.volume : 0.9) * 100);
-    var rate = apState.rate || 1;
-    var html = '';
-    html += '<div class="ap-shell" id="apShell" data-phase="ready">';
-    html += '<div class="ap-top card">' +
-      '<div class="ap-filebar">' +
-      '<button type="button" class="btn ghost sm ap-back" data-act="ap-exit">← 楽曲・進行へ</button>' +
-      '<div class="ap-filemeta"><strong id="apFileName">' + escapeHtml(apState.fileName) + '</strong><span class="small muted" id="apFileSub">' + escapeHtml(sub) + '</span></div>' +
-      '</div>' +
-      '<div class="ap-transport">' +
-      '<button type="button" class="btn primary ap-playbtn" id="apPlayBtn" data-act="ap-play-pause" aria-label="再生">' + svgIcon('play') + '<span>再生</span></button>' +
-      '<div class="ap-time"><span id="apCurTime">0:00</span><span class="muted"> / </span><span id="apTotTime">' + apFormatTime(apState.duration) + '</span></div>' +
-      '<div class="ap-transport-side">' +
-      '<button type="button" class="btn sm ghost" data-act="ap-back5" aria-label="5秒戻る">−5秒</button>' +
-      '<button type="button" class="btn sm ghost" data-act="ap-fwd5" aria-label="5秒進む">＋5秒</button>' +
-      '<label class="ap-speed-wrap small">速度 <select id="apSpeed" aria-label="再生速度">' +
-      [0.5, 0.75, 1, 1.25].map(function (r) { return '<option value="' + r + '"' + (r === rate ? ' selected' : '') + '>' + r + 'x</option>'; }).join('') +
-      '</select></label>' +
-      '<button type="button" class="btn sm toggle" id="apLoopBtn" data-act="ap-loop-toggle" aria-pressed="' + (apState.loop ? 'true' : 'false') + '">' + svgIcon('repeat') + 'ループ</button>' +
-      '<button type="button" class="btn sm toggle" id="apGuideBtn" data-act="ap-guide-toggle" aria-pressed="' + (apState.guideOn ? 'true' : 'false') + '">ピアノガイド</button>' +
-      '</div></div>' +
-      '<input id="apSeek" class="ap-seek" type="range" min="0" max="' + maxMs + '" step="10" value="0" aria-label="再生位置">' +
-      '<div class="ap-volrow">' + svgIcon('sound') +
-      '<input id="apVolume" type="range" min="0" max="100" step="1" value="' + volPct + '" aria-label="音源音量">' +
-      '<span id="apVolVal" class="small muted">' + volPct + '</span>' +
-      '<span class="tiny muted ap-local-note">🔒 端末内のみ解析・外部送信なし</span>' +
-      '</div></div>';
-    html += '<div class="ap-stage card" aria-label="コードタイムライン">' +
-      '<div class="ap-now">' +
-      '<button type="button" class="ap-neighbor ap-prev" id="apPrevBtn" data-act="ap-chip-step" data-step="-1" aria-label="前のコード"><span class="ap-nb-label">前のコード</span><span class="ap-nb-sym">—</span></button>' +
-      '<div class="ap-current-wrap">' +
-      '<div class="ap-current-label tiny muted">現在のコード</div>' +
-      '<div class="ap-current-chord" id="apCurrentChord" aria-live="polite">—</div>' +
-      '<div class="ap-meta-row"><span class="ap-conf" id="apConf" title="音テンプレート一致度を0〜100%に換算した目安です">確信度 —</span><span class="ap-fixbadge hidden" id="apFixedBadge">✎ 手直し済み</span></div>' +
-      '<div class="ap-remain" aria-hidden="true"><div class="ap-remain-fill" id="apRemainFill"></div></div>' +
-      '<div class="ap-remain-label tiny muted" id="apRemainLabel">次のコードまで — 秒</div>' +
-      '</div>' +
-      '<button type="button" class="ap-neighbor ap-next" id="apNextBtn" data-act="ap-chip-step" data-step="1" aria-label="次のコード"><span class="ap-nb-label">次のコード</span><span class="ap-nb-sym">—</span></button>' +
-      '</div>' +
-      '<div class="ap-ribbon-wrap"><div class="ap-ribbon" id="apRibbon" role="list" aria-label="コードチップ（タップでその位置へ）"></div></div>' +
-      '<p class="tiny muted ap-ribbon-hint">チップをタップするとその位置へ移動して一時停止します。間違った判定は下の「✎ コードを直す」から選び直せます。</p>' +
-      '</div>';
-    html += '<div id="apDetail" class="ap-detail card" aria-live="polite"></div>';
-    html += apYtPanelHTML();
-    html += '</div>';
-    return html;
-  }
-
-  function renderAudioScreen() {
-    var host = $('#audioContent');
-    if (!host) return;
-    if (apState.phase === 'ready' && apState.renderedKey === apState.fileId && $('#apShell')) {
-      apSyncUIFromState();
-      return;
-    }
-    if (apState.phase === 'analyzing') {
-      host.innerHTML = apAnalyzingHTML();
-      apState.renderedKey = '';
-      return;
-    }
-    if (apState.phase === 'error') {
-      host.innerHTML = apErrorHTML();
-      apState.renderedKey = '';
-      return;
-    }
-    if (apState.phase === 'ready') {
-      // reset YT player references (DOM is rebuilt); re-created below if API is already loaded
-      apState.yt.player = null; apState.yt.ready = false;
-      host.innerHTML = apPlayerHTML();
-      apState.renderedKey = apState.fileId;
-      var rib = $('#apRibbon'); if (rib) rib.innerHTML = apRibbonHTML();
-      apState.activeIdx = -1;
-      apState.selectedIdx = -1;
-      apUpdatePlayUI();
-      apUpdateTickerUI(apState.currentTime);
-      if (apState.yt.videoId && window.YT && window.YT.Player) {
-        try { apYtCreatePlayer(apState.yt.videoId); } catch (e) {}
-      }
-      scheduleHScrollRefresh(false);
-      return;
-    }
-    host.innerHTML = '';
-    apState.renderedKey = '';
-  }
-
-  function apUpdateAnalyzingUI() {
-    var pct = clamp(Math.round(apState.progress || 0), 0, 99);
-    var fill = $('#apProgressFill'); if (fill) fill.style.width = pct + '%';
-    var lbl = $('#apProgressLabel'); if (lbl) lbl.textContent = apState.progressLabel || '解析中…';
-    var pEl = $('#apProgressPct'); if (pEl) pEl.textContent = pct + '%';
-    var bar = $('#apProgressBar'); if (bar) bar.setAttribute('aria-valuenow', String(pct));
-  }
-
-  function apScrollRibbonTo(idx) {
-    var rib = $('#apRibbon'); if (!rib) return;
-    var chip = rib.querySelector('.ap-chip[data-idx="' + idx + '"]'); if (!chip) return;
-    var left = chip.offsetLeft - (rib.clientWidth - chip.offsetWidth) / 2;
-    if (left < 0) left = 0;
-    try { rib.scrollTo({ left: left, behavior: 'smooth' }); } catch (e) { rib.scrollLeft = left; }
-  }
-
-  function apRefreshCurrentUI(idx) {
-    var segs = apState.segments;
-    if (!segs.length) return;
-    if (idx == null || idx < 0) idx = 0;
-    if (idx >= segs.length) idx = segs.length - 1;
-    var seg = segs[idx];
-    var cur = $('#apCurrentChord');
-    if (cur) cur.innerHTML = seg.symbol === 'N.C.' ? '<span class="ap-nc">N.C.</span>' : renderColoredChord(seg.symbol);
-    var conf = $('#apConf'); if (conf) conf.textContent = '確信度 ' + Math.round((seg.confidence || 0) * 100) + '%';
-    var fb = $('#apFixedBadge'); if (fb) fb.classList.toggle('hidden', !seg.fixed);
-    var prevBtn = $('#apPrevBtn'), nextBtn = $('#apNextBtn');
-    if (prevBtn) {
-      var p = segs[idx - 1];
-      prevBtn.innerHTML = '<span class="ap-nb-label">前のコード</span><span class="ap-nb-sym">' + (p ? (p.symbol === 'N.C.' ? 'N.C.' : renderColoredChord(p.symbol)) : '—') + '</span>';
-      prevBtn.disabled = !p;
-    }
-    if (nextBtn) {
-      var n = segs[idx + 1];
-      nextBtn.innerHTML = '<span class="ap-nb-label">次のコード</span><span class="ap-nb-sym">' + (n ? (n.symbol === 'N.C.' ? 'N.C.' : renderColoredChord(n.symbol)) : '—') + '</span>';
-      nextBtn.disabled = !n;
-    }
-    var det = $('#apDetail'); if (det) det.innerHTML = apDetailHTML(idx);
-    var chips = $$('#apRibbon .ap-chip');
-    chips.forEach(function (c, i) { c.classList.toggle('active', i === idx); c.classList.toggle('selected', i === apState.selectedIdx); });
-    apScrollRibbonTo(idx);
-    scheduleHScrollRefresh(false);
-  }
-
-  function apSetActive(idx, opts) {
-    opts = opts || {};
-    var segs = apState.segments;
-    if (!segs.length) return;
-    idx = clamp(idx, 0, segs.length - 1);
-    var changed = idx !== apState.activeIdx;
-    apState.activeIdx = idx;
-    if (changed || opts.force) {
-      apRefreshCurrentUI(idx);
-      if (apState.guideOn && apState.playing && !opts.silentGuide) apTriggerGuideChord(idx);
-    }
-  }
-
-  function apUpdateTickerUI(t) {
-    if (t == null) t = apState.currentTime;
-    var cur = $('#apCurTime'); if (cur) cur.textContent = apFormatTime(t);
-    var seek = $('#apSeek');
-    if (seek && !apState.seeking) seek.value = String(Math.round(t * 1000));
-    var segs = apState.segments;
-    var seg = segs[apState.activeIdx] || segs[0];
-    if (seg) {
-      var span = Math.max(0.05, seg.end - seg.start);
-      var remain = Math.max(0, seg.end - t);
-      var pct = clamp(100 * remain / span, 0, 100);
-      var fill = $('#apRemainFill'); if (fill) fill.style.width = pct.toFixed(1) + '%';
-      var lbl = $('#apRemainLabel');
-      if (lbl) lbl.textContent = (apState.activeIdx >= segs.length - 1 && segs.length > 0)
-        ? ('最後のコード ・ 残り ' + remain.toFixed(1) + ' 秒')
-        : ('次のコードまで ' + remain.toFixed(1) + ' 秒');
-    }
-    var idx = apIdxAtTime(t);
-    if (idx >= 0 && idx !== apState.activeIdx) apSetActive(idx, {});
-  }
-
-  function apSyncUIFromState() {
-    var a = apState.analysis || {};
-    var sub = $('#apFileSub');
-    if (sub) {
-      var keyLabel = a.key ? (a.key + (a.keyMode === 'minor' ? ' マイナー' : ' メジャー')) : '—';
-      var bpmTxt = a.bpm ? ('推定 ' + a.bpm + ' BPM') : 'BPM 推定なし';
-      sub.textContent = 'Key ' + keyLabel + ' ・ ' + bpmTxt + ' ・ ' + apFormatTime(apState.duration) + ' ・ ' + apState.segments.length + '区間' + (apState.isDemo ? ' ・ デモ音源' : '');
-    }
-    var rib = $('#apRibbon'); if (rib) rib.innerHTML = apRibbonHTML();
-    apState.activeIdx = -1;
-    apUpdatePlayUI();
-    apUpdateTickerUI(apState.currentTime);
-  }
-
-  function apUpdatePlayUI() {
-    var btn = $('#apPlayBtn');
-    if (btn) {
-      btn.innerHTML = (apState.playing ? svgIcon('pause') + '<span>一時停止</span>' : svgIcon('play') + '<span>再生</span>');
-      btn.setAttribute('aria-label', apState.playing ? '一時停止' : '再生');
-    }
-    var loop = $('#apLoopBtn');
-    if (loop) { loop.classList.toggle('active', !!apState.loop); loop.setAttribute('aria-pressed', apState.loop ? 'true' : 'false'); }
-    var guide = $('#apGuideBtn');
-    if (guide) { guide.classList.toggle('active', !!apState.guideOn); guide.setAttribute('aria-pressed', apState.guideOn ? 'true' : 'false'); }
-    var shell = $('#apShell'); if (shell) shell.classList.toggle('is-playing', !!apState.playing);
-  }
-
-  /* ------------------------------------------------------- transport controls */
-  function apStartSourceAt(sec) {
-    apStopSource();
-    var target = A.getPlaybackTarget ? A.getPlaybackTarget() : null;
-    if (!target || !apState.buffer || !apState.gainNode) return false;
-    var ctx = target.ctx;
-    var src = ctx.createBufferSource();
-    src.buffer = apState.buffer;
-    src.playbackRate.value = apState.rate;
-    src.loop = !!apState.loop;
-    src.connect(apState.gainNode);
-    apState.sourceNode = src;
-    apState.playCtx = ctx;
-    apState.startCtxTime = ctx.currentTime;
-    var off = Math.max(0, Math.min(sec, Math.max(0, apState.buffer.duration - 0.002)));
-    apState.startOffset = off;
-    try { src.start(0, off); }
-    catch (e) { try { src.start(0, 0); apState.startOffset = 0; } catch (e2) {} }
-    return true;
-  }
-  function apPlay() {
-    if (apState.phase !== 'ready' || !apState.buffer || apState.playing) return;
-    var target = A.getPlaybackTarget ? A.getPlaybackTarget() : null;
-    if (!target) { showToast('音源を再生できません', 'error', 'この環境では Web Audio が利用できません。'); return; }
-    try { A.unlock(); } catch (eU) {}
-    var ctx = target.ctx;
-    if (apState.currentTime >= apState.duration - 0.03) apState.currentTime = 0;
-    if (!apState.gainNode) {
-      try {
-        apState.gainNode = ctx.createGain();
-        apState.gainNode.gain.value = apState.volume;
-        apState.gainNode.connect(target.destination);
-      } catch (e) { apState.gainNode = null; }
-    }
-    if (!apState.gainNode) { showToast('音源を再生できません', 'error', '音声出力を初期化できませんでした。'); return; }
-    if (!apStartSourceAt(apState.currentTime)) return;
-    apState.playing = true;
-    try { A.setBusyHold('audioPlayer', true); } catch (eH) {}
-    apStartTicker();
-    apUpdatePlayUI();
-    if (apState.guideOn) apTriggerGuideChord(apState.activeIdx >= 0 ? apState.activeIdx : apIdxAtTime(apState.currentTime));
-    if (apState.yt && apState.yt.ready && apState.yt.autoSync) apYtPlayFromLocal();
-  }
-  function apPause() {
-    if (!apState.playing) return;
-    apState.currentTime = apCurrentTime();
-    apState.playing = false;
-    apStopSource();
-    apStopTicker();
-    apSilenceAudioGuide();
-    try { A.setBusyHold('audioPlayer', false); } catch (e) {}
-    apUpdatePlayUI();
-    var idxNow = apIdxAtTime(apState.currentTime);
-    if (idxNow >= 0) apUpdateTickerUI(apState.currentTime);
-    if (apState.yt && apState.yt.ready && apState.yt.autoSync) apYtPauseFromLocal();
-  }
-  function apTick() {
-    if (!apState.playing) return;
-    var t = apCurrentTime();
-    if (!apState.loop && t >= apState.duration - 0.005) {
-      apState.currentTime = apState.duration;
-      apFinishPlayback();
-      return;
-    }
-    apState.currentTime = t;
-    apUpdateTickerUI(t);
-  }
-  function apFinishPlayback() {
-    apState.playing = false;
-    apStopSource();
-    apStopTicker();
-    apSilenceAudioGuide();
-    try { A.setBusyHold('audioPlayer', false); } catch (e) {}
-    apUpdatePlayUI();
-    apUpdateTickerUI(apState.currentTime);
-    if (apState.yt && apState.yt.ready && apState.yt.autoSync) apYtPauseFromLocal();
-  }
-  function apSeekTo(sec, keepPlaying) {
-    if (apState.phase !== 'ready') return;
-    sec = clamp(Number(sec) || 0, 0, apState.duration || 0);
-    if (apState.playing) {
-      apStopSource();
-      apSilenceAudioGuide();
-      apState.currentTime = sec;
-      apState.activeIdx = -1;
-      apState.selectedIdx = -1;
-      apStartSourceAt(sec);
-      apUpdateTickerUI(sec);
-      if (apState.yt && apState.yt.ready && apState.yt.autoSync) apYtSeekLocal();
-    } else {
-      apState.currentTime = sec;
-      apState.activeIdx = -1;
-      apState.selectedIdx = -1;
-      apUpdateTickerUI(sec);
-      var chips = $$('#apRibbon .ap-chip');
-      chips.forEach(function (c) { c.classList.remove('selected'); });
-    }
-  }
-  function apSeekBy(delta) {
-    if (apState.phase !== 'ready') return;
-    var t = apState.playing ? apCurrentTime() : apState.currentTime;
-    apSeekTo(clamp(t + delta, 0, apState.duration || 0));
-  }
-  function apSetRate(rate) {
-    rate = [0.5, 0.75, 1, 1.25].indexOf(Number(rate)) >= 0 ? Number(rate) : 1;
-    if (apState.playing) {
-      var t = apCurrentTime();
-      apState.currentTime = t;
-      apState.startOffset = t;
-      if (apState.playCtx) apState.startCtxTime = apState.playCtx.currentTime;
-    }
-    apState.rate = rate;
-    if (apState.sourceNode) { try { apState.sourceNode.playbackRate.value = rate; } catch (e) {} }
-  }
-  function apSetVolume(v) {
-    v = clamp(Number(v), 0, 1);
-    if (!isFinite(v)) v = 0.9;
-    apState.volume = v;
-    if (apState.gainNode) { try { apState.gainNode.gain.value = v; } catch (e) {} }
-    var lbl = $('#apVolVal'); if (lbl) lbl.textContent = String(Math.round(v * 100));
-  }
-  function apToggleLoop() {
-    apState.loop = !apState.loop;
-    if (apState.sourceNode) { try { apState.sourceNode.loop = apState.loop; } catch (e) {} }
-    apUpdatePlayUI();
-    showToast(apState.loop ? 'ループ再生 ON' : 'ループ再生 OFF', 'info');
-  }
-  function apTriggerGuideChord(idx) {
-    apSilenceAudioGuide();
-    if (!apState.guideOn) return;
-    var seg = apState.segments[idx];
-    if (!seg || seg.symbol === 'N.C.') return;
-    var parsed = T.parseChord(seg.symbol);
-    if (!parsed || !parsed.supported || parsed.isNoChord) return;
-    var midis = chordMidiNotes(parsed, state.settings.octave);
-    if (!midis.length) return;
-    try { A.playChord(midis, { instrument: state.settings.instrument, velocity: 0.58, strum: 0, _tag: 'audioGuide' }); } catch (e) {}
-  }
-  function apToggleGuide() {
-    apState.guideOn = !apState.guideOn;
-    if (apState.guideOn) {
-      showToast('ピアノガイド ON（音源に重ねてコードを鳴らします）', 'info');
-      if (apState.playing) apTriggerGuideChord(apState.activeIdx >= 0 ? apState.activeIdx : apIdxAtTime(apState.currentTime));
-    } else {
-      apSilenceAudioGuide();
-      showToast('ピアノガイド OFF', 'info');
-    }
-    apUpdatePlayUI();
-  }
-  function apChipTap(idx) {
-    var seg = apState.segments[idx];
-    if (!seg) return;
-    if (apState.playing) apPause();
-    apSeekTo(seg.start);
-    apState.selectedIdx = idx;
-    var chips = $$('#apRibbon .ap-chip');
-    chips.forEach(function (c, i) { c.classList.toggle('selected', i === idx); });
-    apScrollRibbonTo(idx);
-    showToast(seg.symbol + '（' + apFormatTime(seg.start) + '）へ移動して一時停止しました', 'info');
-  }
-  function apChipStep(step) {
-    if (!apState.segments.length) return;
-    var base = apState.activeIdx >= 0 ? apState.activeIdx : apIdxAtTime(apState.currentTime);
-    var idx = clamp(base + step, 0, apState.segments.length - 1);
-    if (idx === base) return;
-    apChipTap(idx);
-  }
-
-  /* ------------------------------------------------- code correction bottom sheet */
-  function openApFixModal(idx) {
-    var seg = apState.segments[idx];
-    if (!seg) return;
-    if (apState.playing) apPause();
-    var root = 0, qid = 'maj', noChord = false;
-    if (seg.symbol === 'N.C.') noChord = true;
-    else {
-      var parsed = T.parseChord(seg.symbol);
-      if (parsed && parsed.supported && !parsed.isNoChord && parsed.rootPc != null) {
-        root = parsed.rootPc;
-        var map = { maj: 'maj', min: 'm', dom7: '7', maj7: 'maj7', min7: 'm7', m7b5: 'm7b5', dim: 'dim', aug: 'aug', sus4: 'sus4' };
-        qid = map[parsed.qualityKey] || 'maj';
-        var okQ = false;
-        for (var i = 0; i < AP_QUALITIES.length; i++) if (AP_QUALITIES[i].id === qid) okQ = true;
-        if (!okQ) qid = 'maj';
-      }
-    }
-    apFixState = { idx: idx, root: root, quality: qid, noChord: noChord };
-    renderApFixModal();
-  }
-  function apFixSymbol() {
-    if (!apFixState) return '';
-    if (apFixState.noChord) return 'N.C.';
-    var q = AP_QUALITIES[0];
-    for (var i = 0; i < AP_QUALITIES.length; i++) if (AP_QUALITIES[i].id === apFixState.quality) { q = AP_QUALITIES[i]; break; }
-    return AP_ROOT_NAMES[apFixState.root] + q.suffix;
-  }
-  function renderApFixModal() {
-    if (!apFixState) return;
-    var seg = apState.segments[apFixState.idx];
-    var sym = apFixSymbol();
-    var hasFix = !!(apState.fixes && apState.fixes[apFixState.idx]);
-    var inner = '';
-    inner += '<div class="modal-head"><h2>コードを直す</h2><button type="button" class="icon-btn" data-act="close-modal" aria-label="閉じる">' + svgIcon('x') + '</button></div>';
-    inner += '<div class="modal-body ap-fix-body">';
-    inner += '<p class="small muted">' + (seg ? escapeHtml(apFormatTime(seg.start)) + '〜' + escapeHtml(apFormatTime(seg.end)) + ' の区間 ・ いまの判定: <strong>' + escapeHtml(seg.symbol) + '</strong>' : '') + '</p>';
-    inner += '<div class="ap-fix-preview" id="apFixPreview">' + (apFixState.noChord ? '<span class="ap-nc">N.C.</span>' : renderColoredChord(sym)) + '<small class="muted">このコードに直します</small></div>';
-    inner += '<h3>ルート音</h3><div class="ap-fix-grid ap-fix-roots" role="group" aria-label="ルート音">';
-    for (var pc = 0; pc < 12; pc++) {
-      var on = !apFixState.noChord && apFixState.root === pc;
-      inner += '<button type="button" class="ap-fix-btn ap-fix-root' + (on ? ' active' : '') + '" data-act="ap-fix-root" data-pc="' + pc + '" aria-pressed="' + on + '">' + AP_ROOT_NAMES[pc] + '</button>';
-    }
-    inner += '</div>';
-    inner += '<h3>コードの種類</h3><div class="ap-fix-grid ap-fix-quals" role="group" aria-label="コードの種類">';
-    AP_QUALITIES.forEach(function (q) {
-      var on2 = !apFixState.noChord && apFixState.quality === q.id;
-      inner += '<button type="button" class="ap-fix-btn ap-fix-qual' + (on2 ? ' active' : '') + '" data-act="ap-fix-qual" data-q="' + q.id + '" aria-pressed="' + on2 + '">' + escapeHtml(q.label) + '</button>';
-    });
-    inner += '<button type="button" class="ap-fix-btn ap-fix-qual ap-fix-nc' + (apFixState.noChord ? ' active' : '') + '" data-act="ap-fix-nc" aria-pressed="' + apFixState.noChord + '">N.C.（コードなし）</button>';
-    inner += '</div>';
-    inner += '<div class="ap-fix-actions">' +
-      '<button type="button" class="btn primary" data-act="ap-fix-save" id="apFixSaveBtn">' + (apFixState.noChord ? 'N.C. に直す' : '「' + escapeHtml(sym) + '」に直す') + '</button>' +
-      '<button type="button" class="btn ghost" data-act="close-modal">キャンセル</button>' +
-      (hasFix ? '<button type="button" class="btn ghost danger-text" data-act="ap-fix-reset">元の判定に戻す</button>' : '') +
-      '</div>';
-    inner += '<p class="tiny muted">直した内容はこの音源の手直しとして端末内に自動保存されます。次に同じ音源を開いたときも反映されます。</p>';
-    inner += '</div>';
-    openModal(inner, 'コードを直す');
-    var modal = $('.modal'); if (modal) modal.classList.add('ap-fix-modal');
-  }
-  function apFixSave() {
-    if (!apFixState) return;
-    var idx = apFixState.idx, seg = apState.segments[idx];
-    if (!seg) { closeModal(); return; }
-    var sym = apFixSymbol();
-    if (sym === seg.origSymbol) delete apState.fixes[idx];
-    else apState.fixes[idx] = sym;
-    lsSet(STORAGE.audioFixes(apState.fileId), apState.fixes);
-    seg.symbol = sym;
-    seg.fixed = sym !== seg.origSymbol;
-    closeModal();
-    var t = apState.playing ? apCurrentTime() : apState.currentTime;
-    apState.currentTime = t;
-    apState.selectedIdx = idx;
-    apRebuildRibbonAndRefresh(idx, t);
-    showToast(sym + ' に直しました（端末内に自動保存）', 'success');
-  }
-  function apFixReset() {
-    if (!apFixState) return;
-    var idx = apFixState.idx, seg = apState.segments[idx];
-    if (!seg) { closeModal(); return; }
-    delete apState.fixes[idx];
-    lsSet(STORAGE.audioFixes(apState.fileId), apState.fixes);
-    seg.symbol = seg.origSymbol;
-    seg.fixed = false;
-    closeModal();
-    var t = apState.playing ? apCurrentTime() : apState.currentTime;
-    apState.currentTime = t;
-    apRebuildRibbonAndRefresh(idx, t);
-    showToast('元の判定に戻しました', 'info');
-  }
-  function apRebuildRibbonAndRefresh(preferIdx, t) {
-    var rib = $('#apRibbon'); if (rib) rib.innerHTML = apRibbonHTML();
-    var ai = apIdxAtTime(t);
-    if (ai < 0) ai = preferIdx;
-    apState.activeIdx = -1;
-    if (apState.playing) {
-      apUpdateTickerUI(t);
-    } else {
-      apState.activeIdx = clamp(ai, 0, apState.segments.length - 1);
-      apUpdateTickerUI(t);
-      apState.activeIdx = clamp(ai, 0, apState.segments.length - 1);
-      apRefreshCurrentUI(ai);
-    }
-  }
-
-  /* ------------------------------------------------------- YouTube sync (Pages only) */
-  function apExternalAllowedFor(host, protocol) {
-    if (protocol === 'pickle:' || protocol === 'file:') return false;
-    host = String(host || '').toLowerCase();
-    if (host === 'osushihab.github.io') return true;
-    if (host === 'localhost' || host === '127.0.0.1') return true;
-    return false;
-  }
-  function apIsExternalAllowed() {
-    try { return apExternalAllowedFor(location.hostname, location.protocol); } catch (e) { return false; }
-  }
-  function apSetYtStatus(msg, kind) {
-    var el = $('#apYtStatus'); if (!el) return;
-    el.textContent = msg || '';
-    el.className = 'tiny ap-yt-status' + (kind ? ' ' + kind : '');
-  }
-  function apEnsureYtApi() {
-    return new Promise(function (resolve, reject) {
-      if (window.YT && window.YT.Player) { resolve(window.YT); return; }
-      if (apState.yt.apiRequested) {
-        var tries = 0;
-        var iv = setInterval(function () {
-          tries++;
-          if (window.YT && window.YT.Player) { clearInterval(iv); resolve(window.YT); }
-          else if (tries > 150) { clearInterval(iv); reject(new Error('timeout')); }
-        }, 200);
-        return;
-      }
-      var prevReady = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = function () {
-        if (typeof prevReady === 'function') { try { prevReady(); } catch (e) {} }
-        resolve(window.YT);
-      };
-      apState.yt.apiRequested = true;
-      var s = document.createElement('script');
-      s.src = AP_YT_SCRIPT; s.async = true;
-      s.onerror = function () { apState.yt.apiRequested = false; reject(new Error('load failed')); };
-      document.head.appendChild(s);
-    });
-  }
-  function apYtCreatePlayer(videoId) {
-    var YT = window.YT;
-    if (!YT || !YT.Player) return;
-    var wrap = $('#apYtPlayerWrap'); if (wrap) wrap.classList.remove('hidden');
-    var host = $('#apYtPlayer');
-    if (!host) return;
-    try { if (apState.yt.player && apState.yt.player.destroy) apState.yt.player.destroy(); } catch (e) {}
-    host.innerHTML = '';
-    apState.yt.ready = false;
-    apState.yt.player = new YT.Player('apYtPlayer', {
-      width: '100%', height: '220', videoId: videoId,
-      playerVars: { rel: 0, modestbranding: 1, playsinline: 1, mute: 1 },
-      events: {
-        onReady: function (ev) {
-          apState.yt.ready = true;
-          try { ev.target.mute(); } catch (e) {}
-          apSetYtStatus('動画を読み込みました（ミュート）。位置を同期できます。', 'success');
-        },
-        onError: function () {
-          apState.yt.ready = false;
-          apSetYtStatus('この動画は埋め込み再生できませんでした。', 'error');
-        }
-      }
-    });
-  }
-  function apYtLoadUrl() {
-    if (!apIsExternalAllowed()) return;
-    var inp = $('#apYtUrl');
-    var raw = inp ? inp.value : '';
-    var res = (AIT && AIT.parseYouTubeUrl) ? AIT.parseYouTubeUrl(raw) : null;
-    if (!res || !res.ok) {
-      apSetYtStatus((res && res.error && res.error.message) || 'YouTubeのURLを確認してください（watch?v= / youtu.be / shorts / live / embed の5形式）。', 'error');
-      return;
-    }
-    apState.yt.videoId = res.id;
-    apState.yt.ready = false;
-    apSetYtStatus('動画を読み込み中…', 'info');
-    apEnsureYtApi().then(function () {
-      apYtCreatePlayer(res.id);
-    }).catch(function () {
-      apState.yt.apiRequested = false;
-      apSetYtStatus('YouTubeを読み込めませんでした（オフライン環境では動画同期は使えません）。', 'error');
-    });
-  }
-  function apYtSyncToLocal() {
-    var yt = apState.yt;
-    if (!yt.ready || !yt.player) { apSetYtStatus('先に動画を読み込んでください。', 'error'); return; }
-    var t = apState.playing ? apCurrentTime() : apState.currentTime;
-    try { yt.player.seekTo(t, true); apSetYtStatus('動画の再生位置を ' + apFormatTime(t) + ' に合わせました。', 'success'); } catch (e) {}
-  }
-  function apYtSyncFrom() {
-    var yt = apState.yt;
-    if (!yt.ready || !yt.player || !yt.player.getCurrentTime) { apSetYtStatus('先に動画を読み込んでください。', 'error'); return; }
-    try {
-      var t = Number(yt.player.getCurrentTime()) || 0;
-      if (apState.playing) apPause();
-      apSeekTo(clamp(t, 0, apState.duration || 0));
-      apSetYtStatus('音源の位置を動画に合わせました（' + apFormatTime(t) + '）。', 'success');
-    } catch (e) {}
-  }
-  function apYtToggleAuto(el) {
-    apState.yt.autoSync = !apState.yt.autoSync;
-    if (el) { el.classList.toggle('active', apState.yt.autoSync); el.setAttribute('aria-pressed', apState.yt.autoSync ? 'true' : 'false'); }
-    apSetYtStatus(apState.yt.autoSync ? '再生開始で動画も同期します。' : '自動同期をOFFにしました。', 'info');
-  }
-  function apYtPlayFromLocal() {
-    var yt = apState.yt; if (!yt.ready || !yt.player) return;
-    try { yt.player.seekTo(apCurrentTime(), true); if (yt.player.playVideo) yt.player.playVideo(); } catch (e) {}
-  }
-  function apYtPauseFromLocal() { var yt = apState.yt; if (!yt || !yt.ready || !yt.player || !yt.player.pauseVideo) return; try { yt.player.pauseVideo(); } catch (e) {} }
-  function apYtSeekLocal() { var yt = apState.yt; if (!yt || !yt.ready || !yt.player) return; try { yt.player.seekTo(apCurrentTime(), true); } catch (e) {} }
-
   /* ========================================================= EVENTS / ACTIONS */
   function clearPressedButtons() {
     $$('.btn.pressed').forEach(function (b) { b.classList.remove('pressed'); });
@@ -6762,6 +5888,15 @@
   function bindGlobalEvents() {
     // click delegation
     document.addEventListener('click', function (e) {
+      // Builder keyboard keys toggle on pointerdown; this is the keyboard / click fallback.
+      var bkey = e.target.closest ? e.target.closest('.pk-key[data-bkey]') : null;
+      if (bkey) {
+        if (performance.now() - lastDictKeyTapAt < 800) return;
+        try { A.unlock(); } catch (errU) {}
+        A.playNote(Number(bkey.dataset.midi), { instrument: state.settings.instrument, velocity: 0.86 });
+        dictKeyTap(Number(bkey.dataset.midi));
+        return;
+      }
       var el = e.target.closest ? e.target.closest('[data-act], [data-tab]') : null;
       if (!el) return;
       // nav
@@ -6803,22 +5938,6 @@
         researchDocState.query = e.target.value || '';
         renderResearchDocs();
       }
-      else if (id === 'apSeek') {
-        apState.seeking = true;
-        var apSt = (Number(e.target.value) || 0) / 1000;
-        var apCurEl = $('#apCurTime'); if (apCurEl) apCurEl.textContent = apFormatTime(apSt);
-        var apIdxTmp = apIdxAtTime(apSt);
-        var apSegTmp = apState.segments[apIdxTmp];
-        if (apSegTmp) {
-          var apRemain = Math.max(0, apSegTmp.end - apSt);
-          var apFill = $('#apRemainFill');
-          if (apFill) apFill.style.width = clamp(100 * apRemain / Math.max(0.05, apSegTmp.end - apSegTmp.start), 0, 100).toFixed(1) + '%';
-          var apLbl = $('#apRemainLabel'); if (apLbl) apLbl.textContent = '次のコードまで ' + apRemain.toFixed(1) + ' 秒';
-        }
-      }
-      else if (id === 'apVolume') {
-        apSetVolume(clamp(Number(e.target.value) / 100, 0, 1));
-      }
     });
     document.addEventListener('paste', function (e) {
       var t = e.target;
@@ -6841,16 +5960,6 @@
         aiInspectAudioFile(afile);
         return;
       }
-      if (id === 'apFileInput') {
-        var apfile = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!apfile) return;
-        apStartFile(apfile);
-        return;
-      }
-      if (id === 'apSpeed') { apSetRate(parseFloat(e.target.value) || 1); return; }
-      if (id === 'apSeek') { apState.seeking = false; apSeekTo((Number(e.target.value) || 0) / 1000); return; }
-      if (id === 'apVolume') { apSetVolume(clamp(Number(e.target.value) / 100, 0, 1)); return; }
       if (id === 'settingsVolume') { saveSettings(); return; }
       if (id === 'settingsCustomSec') {
         var n = parseInt(e.target.value, 10);
@@ -6906,7 +6015,18 @@
     document.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       var pk = e.target.closest ? e.target.closest('.pk-key') : null;
-      if (pk) { e.preventDefault(); pressKeyElement(pk, e.pointerId); return; }
+      if (pk) {
+        e.preventDefault();
+        if (pk.hasAttribute && pk.hasAttribute('data-bkey')) {
+          try { A.unlock(); } catch (errU0) {}
+          lastDictKeyTapAt = performance.now();
+          pressKeyElement(pk, e.pointerId);
+          dictKeyTap(Number(pk.dataset.midi));
+          return;
+        }
+        pressKeyElement(pk, e.pointerId);
+        return;
+      }
       var fb = e.target.closest ? e.target.closest('[data-fb-midi]') : null;
       if (fb) { e.preventDefault(); pressFretElement(fb); return; }
       var sbtn = e.target.closest ? e.target.closest('[data-act]') : null;
@@ -6935,33 +6055,6 @@
     // modal backdrop click
     document.addEventListener('click', function (e) {
       if (e.target && e.target.matches && e.target.matches('.modal-backdrop')) closeModal();
-    });
-    // audio drop card: drag & drop
-    function findDropCard(ev) {
-      var t = ev.target;
-      return (t && t.closest) ? t.closest('#audioDropCard') : null;
-    }
-    document.addEventListener('dragover', function (e) {
-      var card = findDropCard(e);
-      if (!card) return;
-      e.preventDefault();
-      try { e.dataTransfer.dropEffect = 'copy'; } catch (err) {}
-      card.classList.add('dragover');
-    });
-    document.addEventListener('dragleave', function (e) {
-      var card = findDropCard(e);
-      if (!card) return;
-      if (!e.relatedTarget || !card.contains(e.relatedTarget)) card.classList.remove('dragover');
-    });
-    document.addEventListener('drop', function (e) {
-      var card = findDropCard(e);
-      if (!card) return;
-      e.preventDefault();
-      card.classList.remove('dragover');
-      var dt = e.dataTransfer;
-      var f = dt && dt.files && dt.files[0];
-      if (f) apStartFile(f);
-      else showToast('音源ファイルをドロップしてください', 'error', 'MP3 / WAV / M4A に対応しています。');
     });
   }
 
@@ -7021,26 +6114,41 @@
         state.libFilters.qual = el.dataset.qual || null;
         state.libFilters.limit = DICT_LIMIT;
         renderLibraryChips(); renderLibGrid(); break;
-      case 'dict-bass':
-        state.libFilters.bass = el.dataset.pc === 'none' ? null : Number(el.dataset.pc);
-        state.libFilters.limit = DICT_LIMIT;
-        renderLibraryChips(); renderLibGrid(); break;
       case 'dict-rootmode':
         state.libFilters.rootMode = el.dataset.mode === 'sharp' ? 'sharp' : 'flat';
         state.libFilters.limit = DICT_LIMIT;
         renderLibraryChips(); renderLibGrid(); break;
+      case 'dict-tab':
+        state.libFilters.dictTab = el.dataset.tab === 'build' ? 'build' : 'reverse';
+        renderDictBuilder(); break;
+      case 'dict-build-pick':
+        state.libFilters.buildPick = el.dataset.pick === 'bass' ? 'bass' : 'root';
+        renderDictBuilder(); break;
+      case 'dict-bass-clear':
+        state.libFilters.bass = null;
+        state.libFilters.limit = DICT_LIMIT;
+        renderDictBuilder(); renderLibGrid(); break;
+      case 'dict-rev-clear':
+        state.libFilters.revSel = {};
+        renderDictBuilder(); break;
+      case 'dict-rev-play':
+        var revSel = state.libFilters.revSel || {};
+        var revMidis = Object.keys(revSel).map(function (k) { return Number(revSel[k]); }).sort(function (a, b) { return a - b; });
+        if (!revMidis.length) { showToast('先に鍵盤で構成音を選んでください', 'info'); break; }
+        playChordPreview({ supported: true, isNoChord: false }, { midis: revMidis, style: 'chord' });
+        break;
       case 'dict-open':
         var dSym = dictPreviewSymbol();
-        if (!dSym) { showToast('先にルートを選んでください', 'info'); break; }
+        if (!dSym) { showToast('先に鍵盤でルート音を選んでください', 'info'); break; }
         openChordDetail(dSym); break;
       case 'dict-play':
         var dSym2 = dictPreviewSymbol();
-        if (!dSym2) { showToast('先にルートを選んでください', 'info'); break; }
+        if (!dSym2) { showToast('先に鍵盤でルート音を選んでください', 'info'); break; }
         var dParsed = T.parseChord(dSym2);
         if (dParsed && dParsed.supported && !dParsed.isNoChord) playChordPreview(dParsed, { octave: state.settings.octave, style: 'chord' });
         break;
       case 'lib-reset-filters':
-        state.libFilters = { q: '', root: null, cat: 'all', diff: 'all', bass: null, qual: null, rootMode: state.libFilters.rootMode || 'flat', limit: DICT_LIMIT }; var inp2 = $('#libSearch'); if (inp2) inp2.value = '';
+        state.libFilters = { q: '', root: null, cat: 'all', diff: 'all', bass: null, qual: null, rootMode: state.libFilters.rootMode || 'flat', limit: DICT_LIMIT, dictTab: state.libFilters.dictTab || 'reverse', revSel: {}, buildPick: 'root' }; var inp2 = $('#libSearch'); if (inp2) inp2.value = '';
         renderLibrary(); break;
       case 'open-chord': openChordDetail(el.dataset.symbol || chord); break;
       case 'toggle-fav-chord':
@@ -7090,71 +6198,36 @@
       case 'detail-fing': state.detailFingIdx = Number(el.dataset.idx) || 0; renderDetailModal(); break;
       case 'practice-chord': focusChordPractice(chord); break;
 
-      /* ---------- audio-to-chord player ---------- */
-      case 'go-audio-drop':
-        showTab('songs');
-        setTimeout(function () {
-          var ac = $('#audioDropCard');
-          if (ac && ac.scrollIntoView) ac.scrollIntoView({ block: 'start', behavior: 'smooth' });
-        }, 60);
-        break;
-      case 'ap-demo': apDemo(); break;
-      case 'ap-exit':
-        apState.runToken++;
-        apPause(); apStopSource(); apSilenceAudioGuide(); apStopTicker();
-        if (apState.phase === 'analyzing') apState.phase = 'idle';
-        showTab('songs');
-        break;
-      case 'ap-play-pause': if (apState.playing) apPause(); else apPlay(); break;
-      case 'ap-back5': apSeekBy(-5); break;
-      case 'ap-fwd5': apSeekBy(5); break;
-      case 'ap-loop-toggle': apToggleLoop(); break;
-      case 'ap-guide-toggle': apToggleGuide(); break;
-      case 'ap-chip': apChipTap(Number(el.dataset.idx)); break;
-      case 'ap-chip-step': apChipStep(Number(el.dataset.step) || 0); break;
-      case 'ap-try-chord':
-        var acSeg = apState.segments[apState.activeIdx];
-        if (acSeg && acSeg.symbol !== 'N.C.') {
-          var acP = T.parseChord(acSeg.symbol);
-          if (acP && acP.supported) playChordPreview(acP, { octave: state.settings.octave, style: 'chord' });
-        }
-        break;
-      case 'ap-open-detail':
-        if (apState.playing) apPause();
-        openChordDetail(chord || (apState.segments[apState.activeIdx] || {}).symbol || 'C');
-        break;
-      case 'ap-practice-chord':
-        if (apState.playing) apPause();
-        focusChordPractice(chord || (apState.segments[apState.activeIdx] || {}).symbol || 'C');
-        break;
-      case 'ap-hands':
-        state.settings.keyboardHands = el.dataset.hands === 'both' ? 'both' : 'right';
-        saveSettings();
-        var acIdx = apState.activeIdx >= 0 ? apState.activeIdx : apIdxAtTime(apState.currentTime);
-        apRefreshCurrentUI(acIdx);
-        break;
-      case 'ap-edit-current':
-        var editIdx = apState.activeIdx >= 0 ? apState.activeIdx : apIdxAtTime(apState.currentTime);
-        openApFixModal(editIdx);
-        break;
-      case 'ap-fix-root':
-        if (apFixState) { apFixState.root = Number(el.dataset.pc) || 0; apFixState.noChord = false; renderApFixModal(); }
-        break;
-      case 'ap-fix-qual':
-        if (apFixState) { apFixState.quality = el.dataset.q || 'maj'; apFixState.noChord = false; renderApFixModal(); }
-        break;
-      case 'ap-fix-nc':
-        if (apFixState) { apFixState.noChord = true; renderApFixModal(); }
-        break;
-      case 'ap-fix-save': apFixSave(); break;
-      case 'ap-fix-reset': apFixReset(); break;
-      case 'ap-yt-load': apYtLoadUrl(); break;
-      case 'ap-yt-sync-to-local': apYtSyncToLocal(); break;
-      case 'ap-yt-sync-from': apYtSyncFrom(); break;
-      case 'ap-yt-auto-toggle': apYtToggleAuto(el); break;
-
       /* ---------- songs / progressions */
-      case 'songs-tab': state.songsTab = el.dataset.tab; renderSongs(); break;
+      case 'songs-tab':
+        state.songsTab = el.dataset.tab;
+        if (state.songStage) { state.songStage = null; renderSongStage(); }
+        renderSongs(); break;
+      case 'stage-prog': {
+        var stp = findProgression(el.dataset.id);
+        if (!stp) { showToast('進行が見つかりません', 'error'); break; }
+        setSongStage(makeStageSpecFromProgression(stp));
+        break;
+      }
+      case 'stage-song': {
+        var sid = el.dataset.id;
+        var own = sid === D.SAMPLE_SONG.id ? D.SAMPLE_SONG : state.songs.find(function (x) { return x.id === sid; });
+        var dbSong = own ? null : findSongDbSong(sid);
+        if (own) setSongStage(makeStageSpecFromSong(own));
+        else if (dbSong) setSongStage(makeStageSpecFromSongDb(dbSong));
+        else showToast('楽曲が見つかりません', 'error');
+        break;
+      }
+      case 'stage-ct': openStageFromChordTubeForm(); break;
+      case 'stage-play': stageTogglePlay(); break;
+      case 'stage-stop': stageStopPlayback(); break;
+      case 'stage-close': closeSongStage(); break;
+      case 'stage-measure': stageStartFromEvent(Number(el.dataset.evIdx)); break;
+      case 'stage-chord-detail': {
+        var sc = el.dataset.chord;
+        if (sc) openChordDetail(sc);
+        break;
+      }
       case 'play-prog':
         playProgression(findProgression(id)); break;
       case 'practice-prog':
@@ -7606,20 +6679,6 @@
       aiState: aiState, aiAnalyze: aiAnalyze, aiCheckYtUrl: aiCheckYtUrl, aiInspectAudioFile: aiInspectAudioFile,
       aiHandleExport: aiHandleExport, openResearchDocs: openResearchDocs, renderResearchDocs: renderResearchDocs,
       researchDocState: researchDocState,
-      apState: apState,
-      apAnalyzeAudioBufferAsync: apAnalyzeAudioBufferAsync,
-      apBuildDemoWavBytes: apBuildDemoWavBytes,
-      apEncodeWav16: apEncodeWav16,
-      apExternalAllowedFor: apExternalAllowedFor,
-      apIsExternalAllowed: apIsExternalAllowed,
-      apStartFile: apStartFile,
-      apSeekTo: apSeekTo,
-      apIdxAtTime: apIdxAtTime,
-      apEstimateBpm: apEstimateBpm,
-      apEstimateKey: apEstimateKey,
-      openApFixModal: openApFixModal,
-      apYtCreatePlayer: apYtCreatePlayer,
-      apDemo: apDemo,
       dictGetCatalog: dictGetCatalog,
       dictGetBassEntries: dictGetBassEntries,
       dictGetSlashEntries: dictGetSlashEntries,

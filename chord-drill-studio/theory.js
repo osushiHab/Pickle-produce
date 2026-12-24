@@ -287,7 +287,11 @@
       var minExt = mm[2] || null;
       if (minExt === '7') { take('min7'); mods = mm[3]; }
       else if (minExt === '9' || minExt === '11' || minExt === '13') { take('min7', minExt); mods = mm[3]; }
-      else if (minExt === '6') { take('min6'); mods = mm[3]; }
+      else if (minExt === '6') {
+        // m6/9 is an alias for m6(9) (ChordTube writes m6(9)).
+        if (/^\/9/.test(mm[3] || '')) { take('min6'); mods = 'add9' + mm[3].slice(2); }
+        else { take('min6'); mods = mm[3]; }
+      }
       else { take('min'); mods = mm[3]; }
     } else if ((mm = /^(6\/9|69)(.*)$/.exec(w))) {
       take('maj6'); mods = 'add9' + mm[2];
@@ -475,10 +479,24 @@
     // quality & canonical suffix
     var baseDef = BASE_QUALITY[core.type] || BASE_QUALITY.maj;
     var suffix = baseDef.suffix;
-    if (core.ext && (core.type === 'maj7' || core.type === 'dom7' || core.type === 'min7')) {
-      if (core.type === 'maj7') suffix = 'maj' + core.ext;
-      else if (core.type === 'dom7') suffix = core.ext;
-      else if (core.type === 'min7') suffix = 'm' + core.ext;
+    // M7(9) / m7(9) / 7(9) written with parentheses are the same chord as
+    // maj9 / m9 / 9: normalize the extension so canonical keys, catalog
+    // deduplication and saved learning stats agree with the short alias.
+    var extNorm = (core.ext && core.ext !== '7') ? core.ext : null;
+    if (!extNorm && !feat.sus && (core.type === 'maj7' || core.type === 'dom7' || core.type === 'min7')) {
+      var ai9 = feat.adds.indexOf('add9');
+      if (ai9 >= 0 && feat.alts.indexOf('b9') < 0) {
+        extNorm = '9';
+        feat.ext = '9';
+        feat.adds.splice(ai9, 1);
+      }
+    }
+    if (extNorm && extNorm !== '7' && (core.type === 'maj7' || core.type === 'dom7' || core.type === 'min7')) {
+      if (core.type === 'maj7') suffix = 'maj' + extNorm;
+      else if (core.type === 'dom7') suffix = extNorm;
+      else if (core.type === 'min7') suffix = 'm' + extNorm;
+    } else if (extNorm && core.type === 'mmaj7') {
+      suffix = 'mM' + extNorm;
     }
     if (feat.adds.length) {
       uniq(feat.adds).sort().forEach(function (a) { suffix += a; });
@@ -517,7 +535,7 @@
       intervals: intervals, tones: outTones,
       isSlash: !!bassDisplay, isInversion: false, inversion: null,
       canonical: canonical, reason: '',
-      _features: { type: core.type, ext: core.ext, adds: feat.adds.slice(), alts: uniq(feat.alts), sus: feat.sus }
+      _features: { type: core.type, ext: (feat.ext === '9' && (!core.ext || core.ext === '7')) ? '9' : core.ext, adds: feat.adds.slice(), alts: uniq(feat.alts), sus: feat.sus }
     };
   }
 
@@ -576,21 +594,21 @@
 
   // Diatonic table entries keyed by semitone offset from tonic
   var MAJOR_TABLE = {
-    0: { degree: 1, roman: 'I', family: 'maj', fn: 'T', seventh: 'Imaj7', triadSymbol: '' },
+    0: { degree: 1, roman: 'I', family: 'maj', fn: 'T', seventh: 'IM7', triadSymbol: '' },
     2: { degree: 2, roman: 'ii', family: 'min', fn: 'S', seventh: 'ii7', triadSymbol: 'm' },
     4: { degree: 3, roman: 'iii', family: 'min', fn: 'T', seventh: 'iii7', triadSymbol: 'm' },
-    5: { degree: 4, roman: 'IV', family: 'maj', fn: 'S', seventh: 'IVmaj7', triadSymbol: '' },
+    5: { degree: 4, roman: 'IV', family: 'maj', fn: 'S', seventh: 'IVM7', triadSymbol: '' },
     7: { degree: 5, roman: 'V', family: 'maj', fn: 'D', seventh: 'V7', triadSymbol: '' },
     9: { degree: 6, roman: 'vi', family: 'min', fn: 'T', seventh: 'vi7', triadSymbol: 'm' },
-    11: { degree: 7, roman: 'vii°', family: 'dim', fn: 'D', seventh: 'viiø7', triadSymbol: 'dim' }
+    11: { degree: 7, roman: 'vii°', family: 'dim', fn: 'D', seventh: 'vii7(b5)', triadSymbol: 'dim' }
   };
   var MINOR_TABLE = {
     0: { degree: 1, roman: 'i', family: 'min', fn: 'T', seventh: 'i7', triadSymbol: 'm', romanHarm: 'i' },
-    2: { degree: 2, roman: 'ii°', family: 'dim', fn: 'S', seventh: 'iiø7', triadSymbol: 'dim', romanHarm: 'ii°' },
-    3: { degree: 3, roman: 'III', family: 'maj', fn: 'T', seventh: 'IIImaj7', triadSymbol: '', romanHarm: 'III' },
+    2: { degree: 2, roman: 'ii°', family: 'dim', fn: 'S', seventh: 'ii7(b5)', triadSymbol: 'dim', romanHarm: 'ii°' },
+    3: { degree: 3, roman: 'III', family: 'maj', fn: 'T', seventh: 'IIIM7', triadSymbol: '', romanHarm: 'III' },
     5: { degree: 4, roman: 'iv', family: 'min', fn: 'S', seventh: 'iv7', triadSymbol: 'm', romanHarm: 'iv' },
     7: { degree: 5, roman: 'v', family: 'min', fn: 'D', seventh: 'v7', triadSymbol: 'm', romanHarm: 'V' },
-    8: { degree: 6, roman: 'VI', family: 'maj', fn: 'S', seventh: 'VImaj7', triadSymbol: '', romanHarm: 'VI' },
+    8: { degree: 6, roman: 'VI', family: 'maj', fn: 'S', seventh: 'VIM7', triadSymbol: '', romanHarm: 'VI' },
     10: { degree: 7, roman: 'VII', family: 'maj', fn: 'D', seventh: 'VII7', triadSymbol: '', romanHarm: 'VII' },
     11: { degree: 7, roman: 'vii°', family: 'dim', fn: 'D', seventh: 'vii°7', triadSymbol: 'dim', romanHarm: 'vii°' }
   };
@@ -616,26 +634,42 @@
 
   function romanForDisposition(entry, parsed, key) {
     var fr = parsed._features || {};
-    var family = familyOf(parsed);
     var base = entry.roman;
     // strip degree circle for extension suffix
     var rootRoman = base.replace(/[°]/g, '');
     var suffix = '';
     var type = parsed.qualityKey;
-    if (type === 'maj7') suffix = 'maj7';
+    if (type === 'maj7') suffix = 'M7';
     else if (type === 'min7' || type === 'mmaj7') suffix = '7';
     else if (type === 'dom7') suffix = '7';
     else if (type === 'maj6') suffix = '6';
     else if (type === 'min6') suffix = '6';
-    else if (type === 'm7b5') suffix = 'ø7';
+    else if (type === 'm7b5') suffix = '7(b5)';
     else if (type === 'dim7') suffix = '°7';
     else if (type === 'dim') suffix = '°';
-    if (fr.ext === '9') suffix = (type === 'maj7' ? 'maj9' : type === 'min7' ? '9' : '9');
+    if (fr.ext === '9' && type === 'maj7') suffix = 'M7(9)';
+    else if (fr.ext === '9' && (type === 'min7' || type === 'mmaj7')) suffix = '7(9)';
+    else if (fr.ext === '9') suffix = '7(9)';
+    else if (fr.ext === '11' && type === 'maj7') suffix = 'M7(11)';
     else if (fr.ext === '11') suffix = '11';
+    else if (fr.ext === '13' && type === 'maj7') suffix = 'M7(13)';
     else if (fr.ext === '13') suffix = '13';
+    if (type === 'mmaj7' && fr.ext === '9') suffix = '7(9)';
+    if (type === 'm7b5') suffix = '7(b5)';
     if (fr.adds && fr.adds.length) {
-      var av = fr.adds.join('').replace(/add/g, 'add');
-      suffix += av;
+      var adds = fr.adds.slice();
+      // ChordTube degree style: X(9) / X(11) / X(13) instead of add9 strings.
+      if (adds.indexOf('add9') >= 0 && (type === 'maj6' || type === 'min6' || type === 'sus4')) {
+        suffix = suffix.replace(/^(M7|m7|7)?$/, function (m0) { return (m0 || '') + '('; }) + '9)';
+        adds = adds.filter(function (a) { return a !== 'add9'; });
+      }
+      if (adds.indexOf('add9') >= 0 && type === 'maj7' && suffix === 'M7') { suffix = 'M7(9)'; adds = adds.filter(function (a) { return a !== 'add9'; }); }
+      if (adds.indexOf('add9') >= 0 && type === 'min7' && suffix === '7') { suffix = '7(9)'; adds = adds.filter(function (a) { return a !== 'add9'; }); }
+      if (adds.indexOf('add9') >= 0 && type === 'mmaj7' && suffix === '7') { suffix = '7(9)'; adds = adds.filter(function (a) { return a !== 'add9'; }); }
+      if (adds.indexOf('add11') >= 0 && type === 'min7' && suffix === '7') { suffix = '7(11)'; adds = adds.filter(function (a) { return a !== 'add11'; }); }
+      if (adds.indexOf('add13') >= 0 && type === 'min7' && suffix === '7') { suffix = '7(13)'; adds = adds.filter(function (a) { return a !== 'add13'; }); }
+      if (adds.indexOf('add13') >= 0 && type === 'maj7' && suffix === 'M7') { suffix = 'M7(13)'; adds = adds.filter(function (a) { return a !== 'add13'; }); }
+      suffix += adds.join('');
     }
     if (fr.alts && fr.alts.length) suffix += fr.alts.join('');
     if (type === 'sus4') suffix = 'sus4';
@@ -645,6 +679,120 @@
     var roman = (entry.roman.indexOf('°') >= 0 && type === 'dim') ? entry.roman : rootRoman + suffix;
     if (parsed.bass) roman += '/' + parsed.bass;
     return roman;
+  }
+
+  /* ---------------------------------------------- ChordTube notation name
+     Internal `canonical` stays stable (saved learning keys, library ids,
+     compatibility), while every visible chord symbol follows ChordTube's
+     spelling: M7 (not maj7), M7(9) (not maj9), m7(9) (not m9), 7(9) (not 9),
+     6(9) / m6(9) (not 6/9), m7(b5) (not m7b5 / ø7), 7(b9) / 7(#9) / 7(#11) /
+     7(b13) / 7(#5) / 7(b5), M7(#11), M7(13), m7(11), m7(13), mM7(9),
+     sus4(9), 7sus4(9). Unsupported / N.C. keep their raw display unchanged. */
+  function chordTubeSuffix(p) {
+    var fr = p._features || {};
+    var type = p.qualityKey || 'maj';
+    var ext = fr.ext || null;
+    if (ext === '7') ext = null; // M7 / maj7 matched as extension '7' in the parser
+    var adds = (fr.adds || []).slice();
+    var alts = (fr.alts || []).slice();
+    var sus = fr.sus || null;
+    var base = '';
+    switch (type) {
+      case 'maj': base = ''; break;
+      case 'min': base = 'm'; break;
+      case 'dim': base = 'dim'; break;
+      case 'aug': base = 'aug'; break;
+      case 'sus2': base = 'sus2'; break;
+      case 'sus4': base = 'sus4'; break;
+      case 'power': base = '5'; break;
+      case 'dom7': base = '7'; break;
+      case 'maj7': base = 'M7'; break;
+      case 'min7': base = 'm7'; break;
+      case 'm7b5': base = 'm7(b5)'; break;
+      case 'dim7': base = 'dim7'; break;
+      case 'mmaj7': base = 'mM7'; break;
+      case 'aug7': base = '7(#5)'; break;
+      case 'maj6': base = '6'; break;
+      case 'min6': base = 'm6'; break;
+      default: base = '';
+    }
+    // Sus chords / sus modifier on dominant seventh
+    var susTxt = '';
+    if (sus && type !== 'sus2' && type !== 'sus4') susTxt = 'sus' + sus;
+    if (type === 'dom7') {
+      if (susTxt) {
+        if (ext === '9') { base = '7' + susTxt + '(9)'; ext = null; }
+        else if (ext) { base = '7' + susTxt + '(' + ext + ')'; ext = null; }
+        else base = '7' + susTxt;
+        susTxt = '';
+      } else if (ext === '9') {
+        if (alts.indexOf('b9') >= 0) ext = null; // 9th is replaced by b9
+        else { base = '7(9)'; ext = null; }
+      } else if (ext === '11') { base = '11'; ext = null; }
+      else if (ext === '13') { base = '13'; ext = null; }
+    } else if (type === 'maj7') {
+      if (ext === '9') { base = 'M7(9)'; ext = null; }
+      else if (ext === '11') { base = 'M7(11)'; ext = null; }
+      else if (ext === '13') { base = 'M7(13)'; ext = null; }
+    } else if (type === 'min7') {
+      if (ext === '9') { base = 'm7(9)'; ext = null; }
+      else if (ext === '11') { base = 'm11'; ext = null; }
+      else if (ext === '13') { base = 'm13'; ext = null; }
+    } else if (type === 'mmaj7') {
+      if (ext === '9') { base = 'mM7(9)'; ext = null; }
+    }
+    if (susTxt) base += susTxt;
+    // Additive tensions mapped to ChordTube parenthesised spellings
+    function takeAdd(name) {
+      var i = adds.indexOf(name);
+      if (i >= 0) { adds.splice(i, 1); return true; }
+      return false;
+    }
+    if (type === 'maj6' && takeAdd('add9')) base = '6(9)';
+    else if (type === 'min6' && takeAdd('add9')) base = 'm6(9)';
+    else if (type === 'sus4' && takeAdd('add9')) base = 'sus4(9)';
+    else if (type === 'dom7' && base === '7sus4' && takeAdd('add9')) base = '7sus4(9)';
+    else if (type === 'dom7' && base === '7' && takeAdd('add9') && alts.indexOf('b9') < 0) base = '7(9)';
+    else if (type === 'maj7' && base === 'M7' && takeAdd('add9')) base = 'M7(9)';
+    else if (type === 'maj7' && base === 'M7' && takeAdd('add13')) base = 'M7(13)';
+    else if (type === 'min7' && base === 'm7' && takeAdd('add9')) base = 'm7(9)';
+    else if (type === 'min7' && base === 'm7' && takeAdd('add11')) base = 'm7(11)';
+    else if (type === 'min7' && base === 'm7' && takeAdd('add13')) base = 'm7(13)';
+    else if (type === 'mmaj7' && base === 'mM7' && takeAdd('add9')) base = 'mM7(9)';
+    ['addb9', 'add9', 'add#11', 'add11', 'addb13', 'add13', 'add6'].forEach(function (a) {
+      if (takeAdd(a)) base += a;
+    });
+    // Altered tensions
+    if (alts.indexOf('alt') >= 0) {
+      base = (type === 'dom7' ? '7alt' : base + 'alt');
+      alts = [];
+    }
+    var altList = [];
+    alts.forEach(function (a) {
+      if (a === '#5' && (type === 'aug7' || base === '7(#5)')) return; // already in base
+      if (altList.indexOf(a) < 0) altList.push(a);
+    });
+    if (altList.length) {
+      if (base === '11' || base === '13') base = base + '(' + altList.join(',') + ')';
+      else if (base === '7') base = '7(' + altList.join(',') + ')';
+      else if (/^7\(9\)$/.test(base)) base = '7(9,' + altList.join(',') + ')';
+      else base += '(' + altList.join(',') + ')';
+    }
+    // Omissions keep their suffix (no3 / no5 / no7)
+    var q = p.quality || '';
+    ['no3', 'no5', 'no7'].forEach(function (no) { if (q.indexOf(no) >= 0 && base.indexOf(no) < 0) base += no; });
+    if (type === 'm7b5' || /^m7b5/.test(q)) {
+      // ensure half-diminished always uses the ChordTube m7(b5) spelling
+      base = base.replace(/m7b5/g, 'm7(b5)');
+    }
+    return base;
+  }
+
+  function chordTubeName(input) {
+    var p = typeof input === 'string' ? parseChord(input) : input;
+    if (!p) return '';
+    if (!p.supported || p.isNoChord) return p.display != null ? p.display : '';
+    return p.root + chordTubeSuffix(p) + (p.bass ? '/' + p.bass : '');
   }
 
   function analyzeChord(chordInput, keyInput) {
@@ -1557,7 +1705,7 @@
   return {
     VERSION: VERSION,
     LETTERS: LETTERS, SHARP_NAMES: SHARP_NAMES, FLAT_NAMES: FLAT_NAMES, PC_NAMES: PC_NAMES,
-    noteToPc: noteToPc, parseChord: parseChord, chordFeature: chordFeature,
+    noteToPc: noteToPc, parseChord: parseChord, chordFeature: chordFeature, chordTubeName: chordTubeName, chordTubeSuffix: chordTubeSuffix,
     parseKey: parseKey, diatonicChords: diatonicChords,
     analyzeChord: analyzeChord, analyzeProgression: analyzeProgression,
     parseChordTubeText: parseChordTubeText, buildEvents: buildEvents,

@@ -102,22 +102,6 @@
 
       <!-- ================= SONGS / PROGRESSIONS ================= -->
       <section id="screen-songs" class="screen hidden" data-screen="songs" aria-label="楽曲・コード進行">
-        <div class="audio-drop-card card" id="audioDropCard">
-          <div class="adc-head">
-            <div class="adc-badge" aria-hidden="true">🎵</div>
-            <div class="adc-head-text">
-              <h2 class="adc-title">音源から自動解析</h2>
-              <p class="small muted">MP3 / WAV / M4A を選ぶだけ。コードを自動で判定して、音源に合わせて ChordTube 風に流れます。</p>
-            </div>
-          </div>
-          <div class="adc-actions">
-            <label class="btn primary lg adc-pick" for="apFileInput"><svg class="glyph" aria-hidden="true"><use href="#ic-upload"></use></svg>音源ファイルを選ぶ（MP3 / WAV / M4A）</label>
-            <input id="apFileInput" class="adc-file-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg" aria-label="音源ファイルを選択">
-            <button type="button" class="btn tonal adc-demo" data-act="ap-demo">▶ デモ音源で試す</button>
-          </div>
-          <p class="adc-drop-hint tiny muted" id="apDropHint">ここに音源ファイルをドラッグ＆ドロップしてもOK</p>
-          <p class="adc-privacy tiny"><svg class="glyph" aria-hidden="true"><use href="#ic-info"></use></svg>解析はすべてこの端末の中で行います（外部サーバー送信ゼロ）。</p>
-        </div>
         <div class="seg-tabs" id="songsTabs" role="tablist" aria-label="楽曲・進行メニュー">
           <button data-act="songs-tab" data-tab="progressions" role="tab">定番進行</button>
           <button data-act="songs-tab" data-tab="songs" role="tab">楽曲</button>
@@ -127,17 +111,13 @@
           <button data-act="songs-tab" data-tab="ai" role="tab">AI解析</button>
         </div>
         <div id="songsPlayerDock" class="player-dock hidden"></div>
+        <div id="songStage" class="song-stage hidden" aria-label="楽曲コード譜"></div>
         <div id="panel-progressions" class="songs-panel"></div>
         <div id="panel-songs" class="songs-panel hidden"></div>
         <div id="panel-custom" class="songs-panel hidden"></div>
         <div id="panel-songdb" class="songs-panel hidden"></div>
         <div id="panel-chordtube" class="songs-panel hidden"></div>
         <div id="panel-ai" class="songs-panel hidden"></div>
-      </section>
-
-      <!-- ================= AUDIO-TO-CHORD PLAYER ================= -->
-      <section id="screen-audio" class="screen hidden" data-screen="audio" aria-label="音源コードプレイヤー">
-        <div id="audioContent"></div>
       </section>
 
       <!-- ================= PRACTICE ================= -->
