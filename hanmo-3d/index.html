@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1a130e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2712%27 fill=%27%231a130e%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2716%27 fill=%27%23c8503a%27/%3E%3C/svg%3E">
+<title>翰墨 — 水墨書道デスク（Three.js r187）</title>
+<link rel="stylesheet" href="./css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl" aria-label="水墨書道デスク 3D"></canvas>
+  <div id="vignette"></div>
+
+  <header id="topbar">
+    <div class="brand">
+      <span class="logo">翰墨</span>
+      <span class="sub">水墨書道デスク</span>
+      <span class="ver" id="verBadge">Three.js r187</span>
+    </div>
+    <div class="seg" id="modeSeg" role="tablist" aria-label="モード">
+      <button class="on" data-mode="free" role="tab">自由書き</button>
+      <button data-mode="drill" role="tab">漢字ドリル</button>
+    </div>
+    <div class="seg" id="camSeg" aria-label="カメラ">
+      <button class="on" data-cam="write">執筆</button>
+      <button data-cam="desk">デスク</button>
+      <button data-cam="bowl">筆洗</button>
+    </div>
+  </header>
+
+  <section id="drill" hidden aria-label="漢字ドリル">
+    <div class="card drill-card">
+      <div class="drill-head">
+        <div class="badges"><span id="dGradeBadge" class="badge">小学1年</span><span id="dStrokes" class="badge">3画</span><span id="dRadical" class="badge">部首 山</span></div>
+        <div class="seg small" id="gradeSeg" aria-label="学年">
+          <button data-grade="1">小1</button>
+          <button data-grade="2">小2</button>
+          <button data-grade="3">小3</button>
+          <button data-grade="4">小4</button>
+          <button data-grade="5">小5</button>
+          <button data-grade="6">小6</button>
+          <button data-grade="all" class="on">全</button>
+        </div>
+      </div>
+      <div class="quiz">
+        <div class="quiz-char" id="dChar">？</div>
+        <div class="quiz-info">
+          <div class="read"><b>音</b><span id="dOn">—</span></div>
+          <div class="read"><b>訓</b><span id="dKun">—</span></div>
+          <div class="meaning" id="dMeaning">…</div>
+        </div>
+      </div>
+      <div class="drill-actions">
+        <button id="dReveal" class="act gold">答えを見る（お手本）</button>
+        <button id="dTrace" class="act toggle" aria-pressed="false">なぞり書き</button>
+      </div>
+      <div class="drill-actions main">
+        <button id="dDone" class="act primary">書けた ✓</button>
+        <button id="dAgain" class="act">もう一度</button>
+        <button id="dNext" class="act">次の漢字 →</button>
+      </div>
+      <div class="drill-quick">
+        <button id="dDip" class="act">硯で墨を含ませる</button>
+        <button id="dWash" class="act">筆洗で洗う</button>
+      </div>
+      <div class="stats" id="dStats">今日 0字 ・ 覚えた 0字 ・ 連続 0日</div>
+      <div class="credit">漢字配当: 文部科学省 学年別漢字配当表 ／ 読み・画数: スクールコンパス ／ 意味: 当アプリ</div>
+    </div>
+  </section>
+
+  <aside id="panel" aria-label="書道の道具">
+    <section class="card gauges">
+      <div class="gauge"><label>墨量</label><div class="bar"><i id="inkBar"></i></div><span id="inkVal">75%</span></div>
+      <div class="gauge"><label>水量</label><div class="bar water"><i id="waterBar"></i></div><span id="waterVal">50%</span></div>
+    </section>
+    <section class="card">
+      <label class="row-title">宣紙</label>
+      <div class="seg small" id="paperSeg"><button data-paper="0" class="on">生宣（よくにじむ）</button><button data-paper="1">熟宣（くっきり）</button></div>
+      <label class="row-title">筆の太さ</label>
+      <div class="seg small" id="sizeSeg"><button data-size="0">小</button><button data-size="1" class="on">中</button><button data-size="2">大</button></div>
+    </section>
+    <section class="card grid3">
+      <button id="btnDip" class="act">墨を含ませる</button>
+      <button id="btnScrape" class="act">縁で落とす</button>
+      <button id="btnWash" class="act">筆を洗う</button>
+    </section>
+    <section class="card grid3">
+      <button id="btnReplay" class="act">▶ 筆順リプレイ</button>
+      <button id="btnClear" class="act">新しい紙</button>
+      <button id="btnSave" class="act">PNG保存</button>
+    </section>
+  </aside>
+
+  <div id="hint">ドラッグで書く ・ 硯に触れると墨を含む ・ 筆洗で洗う ・ ホイールで筆圧</div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="replayBadge" hidden>▶ 筆順リプレイ中…</div>
+  <div id="loading"><div class="spinner"></div><p>硯を用意しています…</p></div>
+</div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
