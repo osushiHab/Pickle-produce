@@ -510,16 +510,16 @@ T.shinkansen = () => {
   for (const sx of [-1, 1]) {
     g.add(lightBar(0.22, 0.14, 0.1, 0xfff8e0, sx * 0.34, 1.62, 14.6, 4.2));
     g.add(lightBar(0.14, 0.09, 0.08, 0xfff2c8, sx * 0.17, 1.54, 15.9, 4.0));
-    const sp = addGlow(g, 0xfff3c0, 1.5, sx * 0.3, 1.58, 15.2, 0.75);
+    const sp = addGlow(g, 0xfff3c0, 1.05, sx * 0.3, 1.58, 15.2, 0.5);
     sp.userData.pulse = true;
-    addGlow(g, 0xbfe4ff, 3.2, 0, 1.5, 16.2, 0.22);
+    addGlow(g, 0xbfe4ff, 2.2, 0, 1.5, 16.2, 0.1);
   }
   return {
     obj: g, hw: 1.0, y0: 0, y1: 3.0, hl: 16.6, action: 'block',
     update(t, dt) {
       // subtle nose glow flicker for a sense of speed
       if (!g.userData.gl) g.userData.gl = g.children.filter((c) => c.isSprite);
-      for (const s of g.userData.gl) if (s.userData.pulse) s.material.opacity = 0.66 + Math.sin(t * 14) * 0.1;
+      for (const s of g.userData.gl) if (s.userData.pulse) s.material.opacity = 0.44 + Math.sin(t * 14) * 0.08;
     },
   };
 };
