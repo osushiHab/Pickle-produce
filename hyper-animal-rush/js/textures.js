@@ -456,11 +456,14 @@ export function getWindowMat(kind, rx = 2, ry = 3) {
     map.repeat.set(rx, ry);
     return new THREE.MeshStandardMaterial({
       map,
+      bumpMap: map,
+      bumpScale: 0.015,
+      roughnessMap: map,
       emissive: 0xffffff,
       emissiveMap: map,
       emissiveIntensity: st.ei,
-      roughness: st.rough,
-      metalness: 0.15,
+      roughness: 1.0,
+      metalness: 0.38,
     });
   });
 }
