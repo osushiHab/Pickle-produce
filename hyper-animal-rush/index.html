@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<title>爆速アニマルラッシュ</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="gl" aria-label="爆速アニマルラッシュ ゲーム画面"></canvas>
+<div id="vignette"></div>
+<div id="flash"></div>
+
+<div id="boot"><div class="boot-in"><div class="boot-paw">🐾</div><div>ロード中…</div></div></div>
+
+<div id="fallback" role="alert">
+  <div class="fb-card">
+    <div class="fb-emoji">🐾</div>
+    <h1>WebGL2 が使えません</h1>
+    <p>WebGL も 2D Canvas も利用できないため、ゲーム画面を表示できませんでした。OS やアプリを最新版に更新するか、別の端末で開いてみてください。</p>
+  </div>
+</div>
+
+<!-- ===== HUD ===== -->
+<div id="hud">
+  <div class="hud-tl">
+    <div id="hudSpeed"><span id="hudSpeedVal">0</span><small>km/h</small></div>
+    <div id="hudStage">🛣️ 首都高・高速道路</div>
+    <div id="hudPw"></div>
+  </div>
+  <div class="hud-tc">
+    <div id="hudScore">0</div>
+    <div id="hudDist">0 m</div>
+  </div>
+  <button id="btnPause" aria-label="一時停止">⏸</button>
+  <div id="touchCtl">
+    <div class="tc-group tc-left">
+      <button type="button" data-act="left" aria-label="左へ">◀</button>
+      <button type="button" data-act="right" aria-label="右へ">▶</button>
+    </div>
+    <div class="tc-group tc-right">
+      <button type="button" data-act="up" aria-label="ジャンプ">▲</button>
+      <button type="button" data-act="down" aria-label="スライド">▼</button>
+    </div>
+  </div>
+</div>
+
+<div id="banner" aria-live="polite"></div>
+<div id="toast" aria-live="polite"></div>
+
+<!-- ===== TITLE ===== -->
+<section id="titleScreen" class="screen">
+  <header class="title-top">
+    <div id="titleBest" class="chip-best">🏆 自己ベスト <b id="titleBestVal">0</b></div>
+    <button id="btnSettings" class="btn-round" aria-label="設定">⚙️</button>
+  </header>
+  <div class="title-logo">
+    <div class="logo-jp">爆速アニマル<br><em>ラッシュ</em></div>
+    <div class="logo-en">HYPER ANIMAL RUSH</div>
+  </div>
+  <div class="title-bottom">
+    <div id="titleSelected" class="chip-sel">🐆 チーター ｜ 🔁 エンドレス縦断</div>
+    <button id="btnStart" class="btn-start">スタート</button>
+    <div class="title-row">
+      <button id="btnChar" class="btn-ico"><span class="ico">🐾</span><span>キャラ</span></button>
+      <button id="btnStage" class="btn-ico"><span class="ico">🌍</span><span>ステージ</span></button>
+    </div>
+    <div class="ver" id="ver">Three.js r188 ・ 全7ステージ ・ 全8キャラ</div>
+  </div>
+</section>
+
+<!-- ===== CHARACTER SELECT ===== -->
+<section id="charScreen" class="screen">
+  <header class="sheet-head">
+    <button id="charBack" class="btn-back" aria-label="戻る">‹ 戻る</button>
+    <h2>キャラクター</h2>
+    <span class="head-sp"></span>
+  </header>
+  <div class="char-info">
+    <div class="char-emoji" id="charEmoji">🐆</div>
+    <div class="char-meta">
+      <div class="char-name"><span id="charName">チーター</span><small id="charTag">王道バランス</small></div>
+      <div class="char-desc" id="charDesc">しなやかな体で風を切るスプリンター。</div>
+    </div>
+  </div>
+  <div class="bottom-sheet">
+    <div id="charChips" class="chip-row" role="tablist" aria-label="キャラクター一覧"></div>
+    <button id="charPick" class="btn-main">このキャラで走る</button>
+  </div>
+</section>
+
+<!-- ===== STAGE SELECT ===== -->
+<section id="stageScreen" class="screen">
+  <header class="sheet-head">
+    <button id="stageBack" class="btn-back" aria-label="戻る">‹ 戻る</button>
+    <h2>ステージ</h2>
+    <span class="head-sp"></span>
+  </header>
+  <div class="stage-wrap">
+    <div id="stageList" class="stage-list" role="listbox" aria-label="ステージ一覧"></div>
+  </div>
+  <div class="bottom-sheet sheet-tight">
+    <button id="stagePick" class="btn-main">このステージで走る</button>
+  </div>
+</section>
+
+<!-- ===== SETTINGS ===== -->
+<section id="settingsScreen" class="screen modal">
+  <div class="panel">
+    <div class="panel-head">
+      <h2>設定</h2>
+      <button id="setClose" class="btn-round" aria-label="閉じる">✕</button>
+    </div>
+    <div class="set-row">
+      <label for="setVol">🔊 音量 <span id="setVolVal">80</span></label>
+      <input id="setVol" type="range" min="0" max="100" step="5" value="80">
+    </div>
+    <div class="set-row set-inline">
+      <label for="setMute">🔇 ミュート</label>
+      <input id="setMute" type="checkbox">
+    </div>
+    <div class="set-row">
+      <span>🎚️ 画質</span>
+      <div class="seg" id="setQuality">
+        <button type="button" data-q="auto">自動</button>
+        <button type="button" data-q="high">高</button>
+        <button type="button" data-q="low">省電力</button>
+      </div>
+    </div>
+    <div class="set-help">
+      <b>操作</b>
+      <p>📱 左右スワイプでレーン移動／上スワイプでジャンプ／下スワイプでスライド。画面下のボタンでもOK。</p>
+      <p>💻 ← →（A D）レーン ・ ↑（W / Space）ジャンプ ・ ↓（S）スライド ・ P ポーズ ・ R リトライ</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===== PAUSE ===== -->
+<section id="pauseScreen" class="screen modal">
+  <div class="panel panel-small">
+    <h2>一時停止</h2>
+    <button id="btnResume" class="btn-main">▶ 再開</button>
+    <button id="btnPauseRetry" class="btn-sub">🔄 リトライ</button>
+    <button id="btnPauseTitle" class="btn-sub">🏠 タイトルへ</button>
+  </div>
+</section>
+
+<!-- ===== GAME OVER ===== -->
+<section id="overScreen" class="screen modal">
+  <div class="panel">
+    <div class="over-emoji">💥</div>
+    <h2 id="overTitle">クラッシュ！</h2>
+    <div id="overNew" class="newrec">🎉 自己ベスト更新！</div>
+    <div class="score-big" id="overScore">0</div>
+    <div class="stats">
+      <div><span>自己ベスト</span><b id="overBest">0</b></div>
+      <div><span>到達ステージ</span><b id="overStage">-</b></div>
+      <div><span>走行距離</span><b id="overDist">0 m</b></div>
+      <div><span>最高速度</span><b id="overSpeed">0 km/h</b></div>
+      <div><span>ニアミス</span><b id="overNear">0</b></div>
+      <div><span>コイン</span><b id="overCoins">0</b></div>
+    </div>
+    <button id="btnRetry" class="btn-start">もう一回</button>
+    <button id="btnOverSelect" class="btn-sub">🐾 キャラ・ステージ</button>
+  </div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
