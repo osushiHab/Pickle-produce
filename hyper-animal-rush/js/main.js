@@ -1239,12 +1239,19 @@ function updateCamera(dt) {
       camera.setViewOffset(w, h, 0, h * 0.1, w, h);
       camera.updateProjectionMatrix();
     }
-    preview.camOrbit += dt * 0.8;
-    const rad = 6.5;
-    camera.position.set(Math.sin(preview.camOrbit) * rad, 1.75 + Math.sin(preview.camOrbit * 0.7) * 0.55, Math.cos(preview.camOrbit) * rad);
-    camera.lookAt(0, 0.95, 0);
-    if (Math.abs(camera.fov - 44) > 0.05) {
-      camera.fov = 44;
+    preview.camOrbit += dt * 0.72;
+    const aspect = w / h;
+    const narrow = aspect < 0.7;
+    if (narrow) {
+      // portrait: sweep an ellipse that stays inside the road so the guardrail never blocks the model
+      camera.position.set(Math.sin(preview.camOrbit) * 3.05, 1.55 + Math.sin(preview.camOrbit * 0.7) * 0.45, 7.35 + Math.cos(preview.camOrbit) * 1.35);
+    } else {
+      const rad = aspect < 1.2 ? 5.8 : 4.35;
+      camera.position.set(Math.sin(preview.camOrbit) * rad, 1.2 + Math.sin(preview.camOrbit * 0.7) * 0.42, Math.cos(preview.camOrbit) * rad);
+    }
+    camera.lookAt(0, narrow ? 0.82 : 0.78, 0);
+    if (Math.abs(camera.fov - 40) > 0.05) {
+      camera.fov = 40;
       camera.updateProjectionMatrix();
     }
     return;
@@ -1257,7 +1264,7 @@ function updateCamera(dt) {
   if (run && (state === 'playing' || state === 'paused' || state === 'gameover' || state === 'crashing')) {
     const r = run;
     const sf = sfOf(r.kmh);
-    const crashing = state === 'crashing';
+    const crashing = state === 'crashing' && !!playerRoot;
     const px = crashing ? playerRoot.position.x : r.x;
     const py = crashing ? playerRoot.position.y : r.y;
     const sh = r.shake || 0;

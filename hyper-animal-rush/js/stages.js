@@ -1,11 +1,12 @@
 // 7 procedural stages: sky, lights, environment map, scrolling road & scenery fields
 import {
   THREE, ROAD_W, ROAD_LEN, ROAD_CENTER_Z, clamp, lerp, mod, rand, seeded,
-  gBox, gCyl, gSph, gCone, gCap, gTor, gPlane, gIco, gOcta, mat, mesh, grp, shadows,
+  gBox, gCyl, gSph, gCone, gCap, gTor, gPlane, gIco, gOcta, gExtrude, gLathe, gTube, loftGeo, mergeGeos, mat, mesh, grp, shadows,
 } from './util.js';
 import {
   getRoad, getLaneGlow, getWindowMat, getSignMat, getGlowTex, getCloudMat, getSaturnTex, getRingTex, getStarTex,
 } from './textures.js';
+import { dmat, customTex, glassMat, metalMat } from './detailtex.js';
 
 export const STAGES = [
   { id: 'highway', name: '首都高・高速道路', en: 'Metropolitan Highway', icon: '🛣️', desc: '高層ビルを望む3車線の都市高速。車・トラック・バス・工事バリケードをかわせ。', color: '#3d8dff' },
@@ -64,8 +65,7 @@ function makeSky(st, o) {
   return dome;
 }
 
-function addSun(st, color, intensity, off = [-15, 32, -6], tgt = [0, 0, -22], size = 30, far = 150) {
-  const L = new THREE.DirectionalLight(color, intensity);
+function addSun(st, color, intensity, off = [-15, 32, -6], tgt = [0, 0, -22], size = 30, far = 150) {  const L = new THREE.DirectionalLight(color, intensity);
   L.position.set(...off);
   L.target.position.set(...tgt);
   L.castShadow = st.shadows;
@@ -85,6 +85,17 @@ function addSun(st, color, intensity, off = [-15, 32, -6], tgt = [0, 0, -22], si
   st.root.add(L);
   st.root.add(L.target);
   return L;
+}
+
+// subtle cool/warm rim light from behind the camera to lift silhouettes
+function addRim(st, color, intensity, pos = [0, 9, 20]) {
+  const L2 = new THREE.DirectionalLight(color, intensity);
+  L2.position.set(...pos);
+  L2.target.position.set(0, 1, -8);
+  L2.castShadow = false;
+  st.root.add(L2);
+  st.root.add(L2.target);
+  return L2;
 }
 
 function makeEnv(renderer, id, o) {
@@ -181,10 +192,81 @@ function makeInstField(st, count, spacing, geo, material, offsets) {
   return im;
 }
 
-function building(x, z, w, h, d, kind, baseY = 0) {
+function building(x, z, w, h, d, kind, baseY = 0, st = null) {
   const rx = Math.max(1, Math.round(w / 6)),
     ry = Math.max(2, Math.round(h / 7));
-  return mesh(gBox(round1(w), round1(h), round1(d)), getWindowMat(kind, rx, ry), x, baseY + h / 2, z);
+  const grp = new THREE.Group();
+  grp.add(mesh(gBox(round1(w), round1(h), round1(d)), getWindowMat(kind, rx, ry), 0, baseY + h / 2, 0));
+  // rooftop slab + parapet + AC units + tank + antenna (merged -> single draw call)
+  const R = seeded(Math.abs(Math.round(x * 13 + z * 7 + w * 3 + h * 5)) + 5);
+  const items = [];
+  const topY = baseY + h;
+  items.push({ geo: gBox(round1(w + 0.7), 0.55, round1(d + 0.7)), y: topY + 0.28 });
+  items.push({ geo: gBox(round1(w + 0.1), 0.6, round1(d + 0.1)), y: topY + 0.85 });
+  const nAC = 1 + Math.floor(R() * 2);
+  for (let i = 0; i < nAC; i++) items.push({ geo: gBox(2.2, 1.1, 1.7), x: round1((R() - 0.5) * w * 0.5), y: topY + 1.7, z: round1((R() - 0.5) * d * 0.4) });
+  if (h > 24 && R() < 0.65) items.push({ geo: gCyl(1.1, 1.1, 2.2, 10), x: round1((R() - 0.5) * w * 0.3), y: topY + 2.25, z: round1((R() - 0.5) * d * 0.3) });
+  if (h > 28) {
+    const ax = round1((R() - 0.5) * w * 0.4),
+      az = round1((R() - 0.5) * d * 0.3);
+    items.push({ geo: gBox(0.24, 6.4, 0.24), x: ax, y: topY + 4.3, z: az });
+    items.push({ geo: gBox(2.2, 0.12, 0.12), x: ax, y: topY + 6.6, z: az });
+    items.push({ geo: gBox(1.4, 0.1, 0.1), x: ax, y: topY + 5.8, z: az });
+    if (kind === 'neon' || kind === 'night' || kind === 'sunset') items.push({ geo: gBox(0.3, 0.3, 0.3), x: ax, y: topY + 7.7, z: az });
+  }
+  const neonKind = kind === 'neon' || kind === 'night';
+  const roofCol = neonKind ? 0x252a45 : kind === 'snowy' ? 0x9aa6b6 : kind === 'sunset' ? 0x4a4158 : 0x5b6472;
+  const roofKey = 'roof|' + roofCol + '|' + (neonKind ? 'n' : 'd');
+  let roofMatR = ROOFM.get(roofKey);
+  if (!roofMatR) {
+    roofMatR = dmat('panel', roofCol, { rough: 0.72, metal: neonKind ? 0.35 : 0.12, rx: 1.2, ry: 1.2, bumpScale: 0.03, emissive: neonKind ? 0x1a2050 : undefined, ei: neonKind ? 0.5 : 0 });
+    ROOFM.set(roofKey, roofMatR);
+  }
+  const roofGeo = mergeGeos(null, items);
+  if (st && st.own) st.own.push(roofGeo);
+  grp.add(mesh(roofGeo, roofMatR));
+  grp.position.set(x, 0, z);
+  return grp;
+}
+const ROOFM = new Map();
+
+// displaced mountain geometry (cached)
+const MGEO = new Map();
+function mountainGeo(r, h, seed, seg = 10) {
+  const k = `${r}|${h}|${seed}|${seg}`;
+  if (MGEO.has(k)) return MGEO.get(k);
+  const g = new THREE.ConeGeometry(r, h, seg, 5, false);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const t = (y + h / 2) / h;
+    const ang = Math.atan2(z, x);
+    const n = 1 + (0.2 * Math.cos(ang * 3 + seed) + 0.1 * Math.cos(ang * 5 - seed * 2.1)) * (1 - t) + 0.035 * Math.cos(y * 0.11 + seed);
+    pos.setXYZ(i, x * n, y + Math.sin(ang * 4 + seed) * 0.03 * h * (1 - t), z * n);
+  }
+  g.computeVertexNormals();
+  MGEO.set(k, g);
+  return g;
+}
+// detailed rock geometry for Saturn scenery
+const SG = new Map();
+function rockGeo(seed, r = 1) {
+  const k = seed + '_' + r;
+  if (SG.has(k)) return SG.get(k);
+  const g = new THREE.IcosahedronGeometry(r, 1);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i);
+    const n = 0.76 + 0.36 * Math.abs(Math.sin(x * 3.1 + seed) * Math.cos(y * 2.7 + seed * 1.3) + Math.sin(z * 3.3 + seed * 0.7) * 0.5) + 0.12 * Math.cos(x * 6.3 + y * 5.1 + seed);
+    pos.setXYZ(i, x * n, y * n, z * n);
+  }
+  g.computeVertexNormals();
+  SG.set(k, g);
+  return g;
 }
 
 function glowSprite(st, color, x, y, z, scale, opacity = 0.8) {
@@ -235,12 +317,20 @@ function buildHighway(st) {
   addStrip(st, 0x9aa1aa, 5.15, -0.015, 1.9);
   addRoad(st, 'highway', { rough: 0.86, bumpScale: 0.085 });
 
-  // guardrails
+  // guardrails: W-beam + tubular top rail + posts with amber reflectors
   for (const sx of [-1, 1]) {
     st.root.add(mesh(gBox(0.09, 0.3, ROAD_LEN), mat(0xe2e7eb, { rough: 0.22, metal: 0.85 }), sx * 4.12, 0.72, ROAD_CENTER_Z));
     st.root.add(mesh(gBox(0.06, 0.16, ROAD_LEN), mat(0xc2c9cf, { rough: 0.3, metal: 0.8 }), sx * 4.12, 0.42, ROAD_CENTER_Z));
+    const topRail = mesh(gCyl(0.055, 0.055, ROAD_LEN, 8), mat(0xdde3e8, { rough: 0.2, metal: 0.88 }), sx * 4.2, 0.9, ROAD_CENTER_Z);
+    topRail.rotation.x = Math.PI / 2;
+    st.root.add(topRail);
+    const topRail2 = mesh(gCyl(0.03, 0.03, ROAD_LEN, 6), mat(0xb9c1c8, { rough: 0.3, metal: 0.8 }), sx * 4.2, 1.02, ROAD_CENTER_Z);
+    topRail2.rotation.x = Math.PI / 2;
+    st.root.add(topRail2);
   }
   makeInstField(st, 220, 6.5, gBox(0.1, 0.85, 0.12), mat(0x8f98a2, { rough: 0.45, metal: 0.6 }), [[-4.2, 0.42, 0], [4.2, 0.42, 0]]);
+  makeInstField(st, 220, 6.5, gBox(0.14, 0.08, 0.14), mat(0x7c858f, { rough: 0.45, metal: 0.6 }), [[-4.2, 0.87, 0], [4.2, 0.87, 0]]);
+  makeInstField(st, 220, 6.5, gBox(0.05, 0.12, 0.05), mat(0xffb020, { emissive: 0xff9a10, ei: 1.4, rough: 0.4 }), [[-4.13, 0.73, 0], [4.13, 0.73, 0]]);
   // road studs on lane lines
   makeInstField(st, 220, 6.5, gBox(0.1, 0.04, 0.14), mat(0xffd24a, { emissive: 0xffb000, ei: 0.7 }), [[-1.1, 0.03, 0], [1.1, 0.03, 0]]);
 
@@ -288,7 +378,7 @@ function buildHighway(st) {
           h = 18 + R() * 46,
           d = 10 + R() * 8;
         const x = sx * (11.5 + k * 13 + R() * 7);
-        g.add(building(x, -k * 13, w, h, d, 'day', -0.1));
+        g.add(building(x, -k * 13, w, h, d, 'day', -0.1, st));
       }
     }
     return g;
@@ -317,12 +407,14 @@ function buildShinkansen(st) {
     st.root.add(mesh(gBox(0.5, 2.6, ROAD_LEN), concD, sx * 4.66, -0.9, ROAD_CENTER_Z));
   }
   st.root.add(mesh(gBox(3.0, 2.2, ROAD_LEN), concD, 0, -1.1, ROAD_CENTER_Z));
-  // piers
+  // piers with cap beams & bearing pads
   makeField(st, 16, 100, () => {
     const g = new THREE.Group();
-    g.add(mesh(gBox(3.4, 15, 2.2), concD, 0, -9.6, 0));
-    g.add(mesh(gBox(5.6, 1.0, 2.6), conc, 0, -2.4, 0));
-    g.add(mesh(gBox(6.4, 0.6, 3.0), concD, 0, -16.2, 0));
+    g.add(mesh(gBox(3.6, 15, 2.4), concD, 0, -9.6, 0));
+    g.add(mesh(gBox(4.0, 0.5, 2.7), conc, 0, -2.9, 0));
+    g.add(mesh(gBox(6.2, 1.1, 2.8), conc, 0, -2.4, 0));
+    g.add(mesh(gBox(6.8, 0.6, 3.2), concD, 0, -16.2, 0));
+    for (const sx of [-2.3, -0.8, 0.8, 2.3]) g.add(mesh(gBox(0.7, 0.22, 0.9), mat(0x4a4f57, { rough: 0.7, metal: 0.3 }), sx, -1.75, 0));
     return g;
   });
 
@@ -354,23 +446,24 @@ function buildShinkansen(st) {
           h = 26 + RB() * 42,
           d = 12 + RB() * 8;
         const x = sx * (20 + k * 20 + RB() * 10);
-        g.add(building(x, -k * 16, w, h, d, 'day', -16));
+        g.add(building(x, -k * 16, w, h, d, 'day', -16, st));
         if (RB() < 0.4) g.add(mesh(gBox(0.3, 6, 0.3), mat(0x8a949e, { metal: 0.5, rough: 0.4 }), x, -16 + h + 3, -k * 16));
       }
     }
     return g;
   });
 
-  // Mt Fuji & ridges (far, unaffected by fog)
-  const fuji = mesh(gCone(420, 400, 40), new THREE.MeshBasicMaterial({ color: 0x93acd0, fog: false }), -170, 184, -1340);
+  // Mt Fuji & ridges (displaced mountains, far, unaffected by fog)
+  const fuji = mesh(mountainGeo(470, 430, 3, 14), new THREE.MeshBasicMaterial({ color: 0x93acd0, fog: false }), -170, 199, -1340);
   st.root.add(fuji);
-  const snowCap = mesh(gCone(128, 140, 40), new THREE.MeshBasicMaterial({ color: 0xf6f9ff, fog: false }), -170, 384 - 70, -1340);
+  const snowCap = mesh(mountainGeo(150, 150, 8, 14), new THREE.MeshBasicMaterial({ color: 0xf6f9ff, fog: false }), -170, 334, -1340);
   st.root.add(snowCap);
   st.own.push(fuji.geometry, fuji.material, snowCap.geometry, snowCap.material);
   const ridgeM = new THREE.MeshBasicMaterial({ color: 0x9db6d6, fog: false });
   st.own.push(ridgeM);
+  let ri = 1;
   for (const [x, z, r, h] of [[300, -1250, 260, 190], [-420, -1300, 300, 230], [80, -1400, 220, 150], [520, -1380, 300, 210]]) {
-    const rg = mesh(gCone(r, h, 5), ridgeM, x, h / 2 - 16, z);
+    const rg = mesh(mountainGeo(r, h, ri++, 8), ridgeM, x, h / 2 - 16, z);
     st.root.add(rg);
   }
   // clouds
@@ -394,6 +487,7 @@ function buildOcean(st) {
   st.root.add(new THREE.HemisphereLight(0xffc896, 0x1c3a5e, 0.8));
   st.sun = addSun(st, 0xffb36a, 1.9, [10, 24, -18], [0, 0, -22], 32, 160);
   st.env = makeEnv(st.renderer, 'ocean', { top: 0x244a8a, horizon: 0xffb06a, bottom: 0x1a3a60, sun: 0xffd08a, sunDir: [0.1, 0.05, -0.99] });
+  addRim(st, 0xffd9a8, 0.55, [4, 8, 18]);
   glowSprite(st, 0xffd890, 130, 95, -1400, 520, 0.62);
 
   // ---- animated water shader ----
@@ -521,10 +615,11 @@ function buildOcean(st) {
     return g;
   });
 
-  // distant islands
+  // distant islands (displaced volcanic peaks)
   const islM = mat(0x2f4a5e, { rough: 1, flat: true });
+  let ii = 1;
   for (const [x, z, r, h] of [[-220, -1050, 170, 52], [240, -1180, 220, 70], [-340, -1320, 260, 92], [120, -1380, 150, 40], [-90, -1420, 200, 58]]) {
-    const m = mesh(gCone(r, h, 7), islM, x, h / 2 - 1, z);
+    const m = mesh(mountainGeo(r, h, ii++, 9), islM, x, h / 2 - 1, z);
     m.rotation.y = x;
     st.root.add(m);
   }
@@ -659,6 +754,7 @@ function buildCyber(st) {
   addStars(st, 700, 2.0, 0xdfe6ff);
   st.root.add(new THREE.HemisphereLight(0x7a6cff, 0x1a1030, 0.6));
   st.sun = addSun(st, 0xa8b8ff, 1.0);
+  addRim(st, 0x7fd8ff, 0.75, [-3, 6, 18]);
   st.env = makeEnv(st.renderer, 'cyber', {
     top: 0x0a0c28, horizon: 0x6a2490, bottom: 0x120a22, sun: 0xc0a0ff, sunDir: [0, 0.5, -0.8], sunBoost: 2.5,
     extras: (es) => {
@@ -727,7 +823,7 @@ function buildCyber(st) {
           h = 22 + R() * 46,
           d = 10 + R() * 8;
         const x = sx * (18 + k * 18 + R() * 9);
-        g.add(building(x, -k * 16, w, h, d, 'neon', -0.1));
+        g.add(building(x, -k * 16, w, h, d, 'neon', -0.1, st));
         const billCol = [0xff3fd0, 0x35e8ff, 0xffe14a, 0xb07bff][Math.floor(R() * 4)];
         const bill = mesh(gBox(w * 0.7, h * 0.16, 0.3), mat(billCol, { emissive: billCol, ei: 1.9, rough: 0.4 }), x, h * (0.5 + R() * 0.3), -k * 16 + d / 2 + 0.2);
         g.add(bill);
@@ -757,6 +853,7 @@ function buildAlpine(st) {
   makeSky(st, { top: 0x4676b8, horizon: 0xe6f0fb, bottom: 0xdbe6f2, sunDir: [0.18, 0.5, -0.85], sunColor: 0xfffaf0, sunSize: 0.9994, sunGlow: 0.45, exponent: 0.62 });
   st.root.add(new THREE.HemisphereLight(0xf0f6ff, 0x9fb0c4, 1.2));
   st.sun = addSun(st, 0xfff4e0, 2.3);
+  addRim(st, 0xdcefff, 0.4, [0, 10, 20]);
   st.env = makeEnv(st.renderer, 'alpine', { top: 0x8fb0d8, horizon: 0xeaf2fa, bottom: 0xcfdbe8, sun: 0xfffaf0, sunDir: [0.18, 0.5, -0.85] });
   glowSprite(st, 0xffffff, 260, 600, -1300, 300, 0.22);
 
@@ -765,8 +862,8 @@ function buildAlpine(st) {
   addStrip(st, 0xd5e3f2, 9, -0.02, 10, { rough: 0.85 });
   addRoad(st, 'alpine', { rough: 0.62, metal: 0.08, bumpScale: 0.055, emissive: 0.06 });
 
-  // snowbanks along the edge
-  makeInstField(st, 190, 8, gSph(0.6, 8), mat(0xf4f9ff, { rough: 0.85, flat: true }), [[-4.55, 0.05, 0, 0, 0, 0, 1.0], [4.55, 0.05, 0, 0, 0, 0, 1.0], [-4.9, 0.1, 3.4, 0, 1, 0, 1.25], [4.9, 0.1, 3.4, 0, 2, 0, 1.25]]);
+  // snowbanks along the edge (low-poly icosahedron lumps)
+  makeInstField(st, 190, 8, gIco(0.62, 0), mat(0xf4f9ff, { rough: 0.85, flat: true }), [[-4.55, 0.05, 0, 0, 0, 0, 1.0], [4.55, 0.05, 0, 0, 0, 0, 1.0], [-4.9, 0.1, 3.4, 0, 1, 0, 1.25], [4.9, 0.1, 3.4, 0, 2, 0, 1.25]]);
 
   // snowy pine trees
   const RB = seeded(606);
@@ -812,16 +909,18 @@ function buildAlpine(st) {
     return g;
   });
 
-  // far snowy peaks
-  const peakM = new THREE.MeshBasicMaterial({ color: 0xc2d2e6, fog: false });
-  st.own.push(peakM);
+  // far snowy peaks (displaced mountains with snow caps)
+  const peakM = new THREE.MeshBasicMaterial({ color: 0xb8c9de, fog: false });
+  const snowPeakM = new THREE.MeshBasicMaterial({ color: 0xf7fbff, fog: false });
+  st.own.push(peakM, snowPeakM);
+  let pi2 = 1;
   for (const [x, z, r, h] of [[-330, -1200, 300, 380], [340, -1250, 280, 330], [-60, -1380, 250, 290], [600, -1300, 320, 360], [-620, -1320, 320, 350]]) {
-    const p = mesh(gCone(r, h, 6), peakM, x, h / 2 - 12, z);
+    const sd = pi2++;
+    const p = mesh(mountainGeo(r, h, sd, 10), peakM, x, h / 2 - 12, z);
     p.rotation.y = x * 0.01;
     st.root.add(p);
-    const cap = mesh(gCone(r * 0.36, h * 0.3, 6), new THREE.MeshBasicMaterial({ color: 0xf7fbff, fog: false }), x, h - h * 0.15 - 12, z);
+    const cap = mesh(mountainGeo(r * 0.42, h * 0.32, sd + 9, 10), snowPeakM, x, h - h * 0.17 - 12, z);
     st.root.add(cap);
-    st.own.push(cap.material);
   }
   // gentle cloud haze
   const cm = getCloudMat(0xffffff, 0.55);
@@ -873,6 +972,7 @@ function buildSaturn(st) {
   addStars(st, 300, 1.4, 0xa0c8ff);
   st.root.add(new THREE.HemisphereLight(0x8fa8ff, 0x201830, 0.55));
   st.sun = addSun(st, 0xfff0dd, 2.4, [16, 34, -14], [0, 0, -22], 34, 160);
+  addRim(st, 0x9fb8ff, 0.85, [-2, 9, 20]);
   st.env = makeEnv(st.renderer, 'saturn', { top: 0x0a1034, horizon: 0x2c3f74, bottom: 0x1a2040, sun: 0xfff0dd, sunDir: [0.3, 0.36, -0.88], sunBoost: 4 });
 
   // Saturn + rings as a huge backdrop
@@ -916,15 +1016,16 @@ function buildSaturn(st) {
     offs.push([s * (5.5 + R() * 9), 0.2 + R() * 1.5, R() * 20, 0, R() * 3, 0, 0.35 + R() * 0.9]);
   }
   makeInstField(st, 70, 23, gOcta(0.6), iceM, offs);
-  // floating asteroids decor
-  const rockM = mat(0x8a7d70, { rough: 1, flat: true });
-  const rockM2 = mat(0x6e6258, { rough: 1, flat: true });
+  // floating asteroids decor (textured displaced rocks)
+  const rockM = dmat('rock', 0x96897a, { rough: 0.95, metal: 0.05, rx: 2, ry: 2, bumpScale: 0.09 });
+  const rockM2 = dmat('rock', 0x74685b, { rough: 0.95, metal: 0.05, rx: 2, ry: 2, bumpScale: 0.09 });
+  let rk = 1;
   makeField(st, 24, 66, (i) => {
     const g = new THREE.Group();
     for (let k = 0; k < 2; k++) {
       const s = (i + k) % 2 ? 1 : -1;
-      const m = mesh(gIco(1.6, 0), k ? rockM2 : rockM, s * (9 + R() * 14), 2 + R() * 7, (R() - 0.5) * 30);
-      m.scale.set(1 + R(), 0.8 + R() * 0.6, 1 + R());
+      const m = mesh(rockGeo(rk++, 1.6), k ? rockM2 : rockM, s * (9 + R() * 14), 2 + R() * 7, (R() - 0.5) * 30);
+      m.scale.set(1 + R() * 0.8, 0.8 + R() * 0.6, 1 + R() * 0.8);
       m.rotation.set(R() * 3, R() * 3, R() * 3);
       g.add(m);
     }
