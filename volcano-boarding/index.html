@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#140c0c" />
+  <title>Volcano Boarding</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M4 56 L26 14 L34 26 L42 18 L60 56 Z' fill='%231b1216'/%3E%3Cpath d='M26 14 L32 24 L28 26 L24 22 Z' fill='%23ff7a24'/%3E%3Ccircle cx='42' cy='40' r='4' fill='%23ffb060'/%3E%3C/svg%3E" />
+  <script type="module" crossorigin src="./assets/index-BhA7oHrP.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CmLwvYFE.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="gl"></canvas>
+
+    <div id="hud" class="hidden"><div id="score">0</div></div>
+
+    <!-- touch controls -->
+    <div id="touch" class="hidden">
+      <div class="tleft">
+        <button class="tbtn" data-btn="left" aria-label="Left">&#9664;</button>
+        <button class="tbtn" data-btn="right" aria-label="Right">&#9654;</button>
+      </div>
+      <div class="tright">
+        <button class="tbtn small" data-btn="boost" aria-label="Boost">BOOST</button>
+        <button class="tbtn small" data-btn="crouch" aria-label="Tuck">TUCK</button>
+        <button class="tbtn big" data-btn="jump" aria-label="Jump">JUMP</button>
+      </div>
+    </div>
+
+    <!-- start screen over the living game -->
+    <div id="start" class="screen">
+      <div class="start-wrap">
+        <div class="kicker">THE VOLCANO IS COMING DOWN</div>
+        <h1 class="title">VOLCANO<br><span>BOARDING</span></h1>
+        <p class="tagline">Ride the eruption. Outrun the ash. Reach the rescue ship.</p>
+        <div class="row route-row">
+          <button id="route-full" class="pill on" data-route="full">FULL DESCENT <small>3.6 km</small></button>
+          <button id="route-rush" class="pill" data-route="rush">RUSH <small>1.1 km</small></button>
+        </div>
+        <div class="row main-row">
+          <button id="play" class="primary">PLAY</button>
+          <button id="open-gear" class="ghost">GEAR</button>
+        </div>
+        <div class="best-row">
+          <span class="label">BEST</span>
+          <span id="best-val">0</span>
+          <span class="dots"></span>
+          <span class="label">DISTANCE</span>
+          <span id="dist-val">0 m</span>
+        </div>
+        <div class="keys">
+          <span><b>A</b>/<b>D</b> carve</span>
+          <span><b>S</b> tuck</span>
+          <span><b>SPACE</b> hold to jump</span>
+          <span><b>SHIFT</b> grab</span>
+          <span><b>B</b> boost</span>
+          <span><b>Q</b> look back</span>
+          <span><b>R</b> restart</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- weapon-free wardrobe: boards, suits, times -->
+    <div id="gear" class="screen hidden">
+      <div class="gear-wrap">
+        <div class="gear-head">
+          <h2>GEAR</h2>
+          <div class="dist-chip">TOTAL DISTANCE <b id="gear-dist">0 m</b></div>
+          <button id="close-gear" class="ghost small-btn">BACK</button>
+        </div>
+        <div class="gear-section">
+          <h3>BOARDS <small>unlock by riding distance</small></h3>
+          <div id="gear-boards" class="cards"></div>
+        </div>
+        <div class="gear-section">
+          <h3>SUITS <small>unlock by riding distance</small></h3>
+          <div id="gear-suits" class="cards"></div>
+        </div>
+        <div class="gear-section">
+          <h3>TIME OF DAY <small>unlock by riding distance</small></h3>
+          <div id="gear-times" class="cards"></div>
+        </div>
+        <p class="free-note">Nothing is for sale. Everything unlocks by distance and is saved in this browser.</p>
+      </div>
+    </div>
+
+    <!-- ride over -->
+    <div id="over" class="screen hidden">
+      <div class="over-wrap">
+        <div id="over-reason" class="kicker">SWALLOWED BY THE ASH</div>
+        <div class="over-score"><span id="over-score">0</span></div>
+        <div id="over-best" class="over-best">BEST 0</div>
+        <div class="row main-row">
+          <button id="retry" class="primary">RIDE AGAIN <small>R</small></button>
+          <button id="to-title" class="ghost">TITLE</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading">
+      <div class="load-inner">
+        <div class="load-title">VOLCANO BOARDING</div>
+        <div class="load-bar"><i id="load-fill"></i></div>
+        <div id="load-text">Waking the volcano…</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
